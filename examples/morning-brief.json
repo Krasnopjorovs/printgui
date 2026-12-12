@@ -1,0 +1,55 @@
+{
+  "source": "assistant",
+  "blocks": [
+    {
+      "type": "heading",
+      "text": "Friday, 12 December"
+    },
+    {
+      "type": "text",
+      "text": "Today: 3 °C, light rain",
+      "align": "center",
+      "size": 24
+    },
+    {
+      "type": "rule"
+    },
+    {
+      "type": "table",
+      "rows": [
+        [
+          "09:00",
+          "Team stand-up"
+        ],
+        [
+          "11:30",
+          "Dentist"
+        ],
+        [
+          "16:30",
+          "School pick-up"
+        ]
+      ]
+    },
+    {
+      "type": "rule",
+      "style": "dotted"
+    },
+    {
+      "type": "text",
+      "text": "☐ Pay the electricity bill\n☐ Order printer paper 80×80\n☐ Call the landlord",
+      "size": 26
+    },
+    {
+      "type": "space",
+      "mm": 3
+    },
+    {
+      "type": "text",
+      "text": "Have a good day!",
+      "align": "center",
+      "font": "serif",
+      "size": 30
+    }
+  ]
+}

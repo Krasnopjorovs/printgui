@@ -1,0 +1,2 @@
+pillow>=8
+qrcode>=6

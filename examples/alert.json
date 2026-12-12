@@ -1,0 +1,54 @@
+{
+  "source": "monitoring",
+  "idempotency_key": "disk-nas-01-2026-12-12",
+  "blocks": [
+    {
+      "type": "text",
+      "text": "ALERT",
+      "inverse": true,
+      "bold": true,
+      "align": "center",
+      "size": 36
+    },
+    {
+      "type": "heading",
+      "text": "Disk almost full"
+    },
+    {
+      "type": "table",
+      "rows": [
+        [
+          "Server",
+          "nas-01"
+        ],
+        [
+          "Volume",
+          "/data"
+        ],
+        [
+          "Used",
+          "91 %"
+        ],
+        [
+          "Free",
+          "180 GB"
+        ]
+      ]
+    },
+    {
+      "type": "rule",
+      "style": "dashed"
+    },
+    {
+      "type": "text",
+      "text": "Delete old backups or add a disk before tonight.",
+      "size": 24
+    },
+    {
+      "type": "qr",
+      "data": "https://example.com/alerts/42",
+      "size_mm": 28,
+      "caption": "open the alert"
+    }
+  ]
+}

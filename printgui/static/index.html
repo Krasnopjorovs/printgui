@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#E3E4E0">
+<title>Thermal printer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='4' width='26' height='7' rx='3.5' fill='%232B2D30'/%3E%3Cpath d='M7 9h18v19l-3-2-3 2-3-2-3 2-3-2-3 2z' fill='%23fff' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M11 15h10M11 19h7' stroke='%23E2001A' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --housing: #E3E4E0;   /* page: printer housing */
+  --panel: #EFF0ED;
+  --paper: #FFFFFF;
+  --ink: #000000;
+  --graphite: #595C5F;
+  --rule: #C2C4BF;
+  --slot: #2B2D30;
+  --red: #E2001A;       /* Swiss red: print, errors, focus */
+  --red-deep: #B30015;
+  --ok: #1F7A47;
+  --amber: #D98A00;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --label: 7.5rem;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--housing); color: var(--ink);
+  font: 400 15px/1.5 var(--font); font-variant-numeric: tabular-nums;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+/* ---------- header ---------- */
+.bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  max-width: 1320px; margin: 0 auto; padding: 18px 32px 0;
+}
+.bar h1 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 14px; color: var(--graphite); }
+.status > * { white-space: nowrap; }
+.status strong { color: var(--ink); font-weight: 500; }
+.led { width: 9px; height: 9px; border-radius: 50%; background: #9A9C98; flex: none; display: inline-block; }
+.led.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(31,122,71,.18); }
+.led.off { background: var(--red); box-shadow: 0 0 0 3px rgba(226,0,26,.16); }
+.led.busy { background: var(--amber); animation: blink .7s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+
+/* ---------- layout ---------- */
+.layout {
+  display: grid; grid-template-columns: minmax(340px, 1fr) minmax(0, 640px);
+  gap: 48px; max-width: 1320px; margin: 0 auto; padding: 24px 32px 64px; align-items: start;
+}
+
+/* ---------- intake ---------- */
+.intake {
+  border: 2px dashed #8E918C; border-radius: 12px; background: var(--panel);
+  padding: 22px 24px 24px;
+}
+.intake p { margin: 0 0 4px; font-size: 17px; font-weight: 500; }
+.intake .sub { margin: 0 0 16px; font-size: 14px; color: var(--graphite); font-weight: 400; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--paper); border-radius: 7px;
+  padding: 8px 14px; font-weight: 500; line-height: 1.3;
+}
+.btn:hover { background: #F7F7F5; }
+.btn input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.btn:focus-within { outline: 2px solid var(--red); outline-offset: 2px; }
+kbd {
+  font: 500 12px/1 var(--font); border: 1px solid var(--rule); border-bottom-width: 2px;
+  border-radius: 4px; padding: 2px 5px; background: var(--paper); color: var(--ink);
+}
+
+/* ---------- blocks ---------- */
+.blocks { list-style: none; margin: 24px 0 0; padding: 0; }
+.blocks:not(:empty) { border-top: 1px solid var(--rule); }
+.block {
+  display: grid; grid-template-columns: 26px 1fr; column-gap: 12px;
+  padding: 14px 0 16px; border-bottom: 1px solid var(--rule);
+}
+.num { font-size: 13px; font-weight: 600; color: var(--graphite); padding-top: 3px; transition: color .2s; }
+.block.hit .num { color: var(--red); }
+.head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.thumb {
+  width: 56px; flex: none; background: var(--paper); border: 1px solid var(--rule);
+  image-rendering: auto; display: block;
+}
+.thumb-text {
+  height: 42px; display: grid; place-items: center; font-size: 17px; font-weight: 600;
+}
+.title { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { font-size: 13px; color: var(--graphite); }
+.tools { display: flex; gap: 2px; flex: none; }
+.icon {
+  width: 32px; height: 32px; border: 0; background: transparent; border-radius: 6px;
+  font-size: 17px; line-height: 1; cursor: pointer; color: var(--ink);
+}
+.icon:hover:not(:disabled) { background: var(--panel); }
+.icon:disabled { color: #A9ABA7; cursor: default; }
+.icon.del:hover { color: var(--red); }
+
+details.settings { margin-top: 10px; }
+details.settings > summary {
+  cursor: pointer; font-size: 14px; color: var(--graphite); width: max-content; list-style: none;
+}
+details.settings > summary::-webkit-details-marker { display: none; }
+details.settings > summary::before { content: "▸"; display: inline-block; width: 1.1em; }
+details.settings[open] > summary::before { content: "▾"; }
+.ctls { display: grid; gap: 6px; padding-top: 10px; }
+.ctl {
+  display: grid; grid-template-columns: var(--label) 1fr 3.6rem; align-items: center;
+  column-gap: 12px; min-height: 32px; font-size: 14px;
+}
+.ctl > span:first-child { color: var(--graphite); }
+.ctl output { text-align: right; color: var(--ink); }
+.ctl input[type=range] { width: 100%; accent-color: var(--ink); margin: 0; }
+.ctl.wide { grid-template-columns: var(--label) 1fr; }
+.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
+.check input { accent-color: var(--ink); width: 16px; height: 16px; margin: 0; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ink); border-radius: 7px; overflow: hidden; width: max-content; max-width: 100%; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; padding: 5px 11px; font-size: 13.5px; background: var(--paper); border-left: 1px solid var(--ink); }
+.seg label:first-child span { border-left: 0; }
+.seg input:checked + span { background: var(--ink); color: var(--paper); }
+.seg input:focus-visible + span { outline: 2px solid var(--red); outline-offset: -3px; }
+.linkbtn {
+  border: 0; background: none; padding: 0; cursor: pointer; color: var(--graphite);
+  text-decoration: underline; text-underline-offset: 3px; font-size: 14px; width: max-content;
+}
+.linkbtn:hover { color: var(--ink); }
+
+textarea {
+  width: 100%; min-height: 84px; resize: vertical; margin-top: 10px; display: block;
+  border: 1px solid var(--rule); border-radius: 7px; background: var(--paper);
+  padding: 10px 12px; font-size: 16px; line-height: 1.4;
+}
+textarea:focus { border-color: var(--ink); outline: none; }
+.text-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; }
+.text-tools .size { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--graphite); }
+.text-tools .size input { width: 120px; accent-color: var(--ink); }
+.text-tools .size output { color: var(--ink); min-width: 3.2em; }
+
+.gapline { padding: 14px 0 0 38px; }
+.gapline .ctl { max-width: 520px; }
+.clear { margin: 14px 0 0 38px; }
+
+/* ---------- output: job bar, printer, paper ---------- */
+.output {
+  position: sticky; top: 16px; display: flex; flex-direction: column;
+  max-height: calc(100vh - 32px); min-height: 0;
+}
+.job { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding-bottom: 16px; }
+.readout { font-size: 15px; margin-right: auto; }
+.readout b { font-size: 20px; font-weight: 600; }
+.readout.over { color: var(--red); }
+.copies { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--graphite); }
+.copies input {
+  width: 58px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 7px;
+  background: var(--paper); color: var(--ink); text-align: center;
+}
+.print {
+  border: 0; border-radius: 9px; background: var(--red); color: #fff; cursor: pointer;
+  font-size: 16px; font-weight: 600; padding: 11px 24px; min-width: 150px;
+}
+.print:hover:not(:disabled) { background: var(--red-deep); }
+.print:disabled { opacity: .38; cursor: default; }
+.msg { flex-basis: 100%; margin: 0; font-size: 14px; min-height: 1.5em; color: var(--graphite); }
+.msg.ok { color: var(--ok); }
+.msg.err { color: var(--red); }
+
+.slot {
+  position: relative; height: 24px; border-radius: 12px; background: var(--slot);
+  margin: 0 33px 0 11px; z-index: 2; flex: none;   /* centred over the paper, which leaves room for the ruler */
+}
+.slot::before { /* the paper exit */
+  content: ""; position: absolute; left: 7%; right: 7%; top: 10px; height: 4px;
+  border-radius: 2px; background: #0F1011;
+}
+.slot .led { position: absolute; right: 14px; top: 7.5px; }
+.feed { overflow-y: auto; min-height: 0; flex: 1; margin-top: -12px; padding: 0 0 32px; }
+.feed-inner { position: relative; padding: 0 44px 0 22px; }
+.paper-shadow { filter: drop-shadow(0 1px 1px rgba(0,0,0,.08)) drop-shadow(0 10px 14px rgba(0,0,0,.12)); }
+.paper {
+  background: var(--paper); margin: 0 auto; max-width: 640px;
+  padding: 7% 5% 15%;         /* 80 mm paper around the 72 mm print area; tail = cutter distance */
+}
+.paper.torn {
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+          mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+}
+#sheet { display: block; width: 100%; height: auto; cursor: pointer; }
+.empty { margin: 0; padding: 48px 8% 40px; text-align: center; color: var(--graphite); font-size: 15px; }
+.ruler { position: absolute; width: 36px; pointer-events: none; color: var(--graphite); }
+.ruler svg { display: block; overflow: visible; }
+
+.dropveil {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+  background: rgba(227,228,224,.86); pointer-events: none;
+}
+.dropveil div {
+  border: 3px dashed var(--red); border-radius: 16px; padding: 40px 56px;
+  font-size: 22px; font-weight: 600; background: var(--paper);
+}
+
+@media (max-width: 960px) {
+  .bar { padding: 14px 18px 0; flex-wrap: wrap; }
+  .layout { grid-template-columns: 1fr; gap: 28px; padding: 18px 18px 150px; }
+  .output { position: static; max-height: none; }
+  .feed { overflow: visible; }
+  .job {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+    background: var(--housing); border-top: 1px solid var(--rule); gap: 8px 14px;
+  }
+  .print { min-width: 0; padding: 12px 18px; flex: 1 1 100%; }
+  .msg { min-height: 0; }
+  .msg:empty { display: none; }
+  :root { --label: 6.6rem; }
+}
+@media (max-width: 480px) {
+  .ctl { grid-template-columns: 1fr 3.4rem; }
+  .ctl > span:first-child { grid-column: 1 / -1; }
+  .ctl.wide { grid-template-columns: 1fr; }
+  .feed-inner { padding: 0 36px 0 8px; }
+  .slot { margin: 0 28px 0 0; }
+  .gapline, .clear { padding-left: 0; margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .led.busy { animation: none; }
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 data-i18n="title">Thermal printer</h1>
+  <div class="status" aria-live="polite">
+    <i class="led" id="led"></i>
+    <strong id="stText">Checking the printer</strong>
+    <span id="addr"></span>
+    <button class="linkbtn" id="recheck" type="button" data-i18n="check">Check</button>
+    <button class="linkbtn" id="testStrip" type="button" data-i18n="testStrip">Test strip</button>
+    <button class="linkbtn" id="cutNow" type="button" data-i18n="cutPaper">Cut paper</button>
+    <a class="linkbtn" href="/api/v1/guide" target="_blank" rel="noopener">API</a>
+    <button class="linkbtn" id="lang" type="button">Русский</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section aria-label="What to print" data-i18n-aria="whatToPrint">
+    <div class="intake">
+      <p data-i18n="dropHere">Drop photos here</p>
+      <p class="sub" data-i18n-html="dropSub">or paste a picture or text: <kbd>Ctrl</kbd>&nbsp;<kbd>V</kbd>. On a phone you can take a photo right away.</p>
+      <div class="actions">
+        <label class="btn"><span data-i18n="choosePhoto">Choose photo</span><input type="file" id="fileInput" accept="image/*" multiple></label>
+        <button class="btn" id="addText" type="button" data-i18n="addText">Add text</button>
+      </div>
+    </div>
+    <ol class="blocks" id="blocks"></ol>
+    <div class="gapline" id="gapline" hidden>
+      <label class="ctl"><span data-i18n="between">Between blocks</span><input type="range" id="gap" min="0" max="96" step="8"><output id="gapOut"></output></label>
+    </div>
+    <button class="linkbtn clear" id="clearAll" type="button" hidden data-i18n="clearAll">Clear all</button>
+  </section>
+
+  <aside class="output" aria-label="Receipt" data-i18n-aria="receipt">
+    <div class="job">
+      <div class="readout" id="readout"><b>0</b> mm of paper</div>
+      <label class="copies"><span data-i18n="copies">Copies</span> <input type="number" id="copies" min="1" max="20" value="1" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" id="cut"> <span data-i18n="cut">Cut</span></label>
+      <button class="print" id="printBtn" type="button" disabled data-i18n="print">Print</button>
+      <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    </div>
+    <div class="slot" aria-hidden="true"><i class="led" id="slotLed"></i></div>
+    <div class="feed">
+      <div class="feed-inner" id="feedInner">
+        <div class="paper-shadow">
+          <div class="paper" id="paper">
+            <canvas id="sheet" width="576" height="1" hidden aria-label="Receipt preview" data-i18n-aria="preview"></canvas>
+            <p class="empty" id="empty" data-i18n="empty">Your receipt appears here, exactly as the printer will print it.</p>
+          </div>
+        </div>
+        <div class="ruler" id="ruler" aria-hidden="true"></div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div class="dropveil" id="dropveil" hidden><div data-i18n="dropVeil">Drop it to add it to the receipt</div></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================================================================ helpers */
+const $ = (s, r = document) => r.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+}
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const clamp = (v, lo = 0, hi = 255) => v < lo ? lo : v > hi ? hi : v;
+const mm = (dots) => Math.round(dots / state.dpm);
+
+/* ================================================================ i18n */
+const plural = (n, one, few, many) => {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+};
+const I18N = {
+  en: {
+    title: 'Thermal printer', check: 'Check', testStrip: 'Test strip', cutPaper: 'Cut paper',
+    whatToPrint: 'What to print', dropHere: 'Drop photos here',
+    dropSub: 'or paste a picture or text: <kbd>Ctrl</kbd>&nbsp;<kbd>V</kbd>. On a phone you can take a photo right away.',
+    choosePhoto: 'Choose photo', addText: 'Add text', between: 'Between blocks', clearAll: 'Clear all',
+    receipt: 'Receipt', mmPaper: 'mm of paper', copies: 'Copies', cut: 'Cut', print: 'Print', preview: 'Receipt preview',
+    empty: 'Your receipt appears here, exactly as the printer will print it.', dropVeil: 'Drop it to add it to the receipt',
+    cantOpen: 'Could not open “{name}”: the browser cannot read this format.', picture: 'the picture',
+    pasted: 'Pasted picture', text: 'Text', up: 'Move up', down: 'Move down', remove: 'Remove from the receipt',
+    imageSettings: 'Image settings', dither: 'Dither', fs: 'Diffusion', atkinson: 'Atkinson', bayer: 'Pattern',
+    threshold: 'Threshold', brightness: 'Brightness', contrast: 'Contrast', gamma: 'Gamma', sharpen: 'Sharpen',
+    width: 'Width', invert: 'Invert', auto: 'Auto', on: 'On', off: 'Off',
+    rotate: 'Turn landscape photos along the paper', reset: 'Reset settings', textPlaceholder: 'Text to print',
+    fontSize: 'Font size', size: 'Size', font: 'Font', sans: 'Sans', serif: 'Serif', mono: 'Mono', align: 'Alignment',
+    left: 'Left', center: 'Center', right: 'Right', bold: 'Bold', inverse: 'White on black',
+    inverted: ', dark background inverted', emptyText: 'empty, will not print', lines: (n) => (n === 1 ? 'line' : 'lines'),
+    mm: 'mm', tooLong: '. Longer than {max} mm does not print', checking: 'Checking the printer',
+    printing: 'Printing', ready: 'Printer ready', noAnswer: 'Printer not answering', serverDown: 'Print server unreachable',
+    printingNow: 'Printing…', printed: 'Printed: {mm} mm{copies}, {s} s.', serverSaid: 'The print server answered {status}.',
+    serverNoAnswer: 'The print server does not answer. Is the printgui service running?',
+    cutting: 'Cutting…', cutDone: 'Paper cut.', testPrinting: 'Printing the test strip…', testDone: 'Test strip printed: {mm} mm.',
+    tokenPrompt: 'This print server needs an API token:',
+  },
+  ru: {
+    title: 'Термопринтер', check: 'Проверить', testStrip: 'Тестовая полоска', cutPaper: 'Отрезать ленту',
+    whatToPrint: 'Что печатать', dropHere: 'Перетащи фото сюда',
+    dropSub: 'или вставь картинку или текст из буфера: <kbd>Ctrl</kbd>&nbsp;<kbd>V</kbd>. С телефона можно сразу снять камерой.',
+    choosePhoto: 'Выбрать фото', addText: 'Добавить текст', between: 'Между блоками', clearAll: 'Убрать всё',
+    receipt: 'Чек', mmPaper: 'мм ленты', copies: 'Копии', cut: 'Отрезать', print: 'Напечатать', preview: 'Превью чека',
+    empty: 'Здесь появится чек: ровно таким, каким его напечатает принтер.', dropVeil: 'Отпусти, и фото попадёт в чек',
+    cantOpen: 'Не получилось открыть «{name}»: браузер не понимает этот формат.', picture: 'картинку',
+    pasted: 'Картинка из буфера', text: 'Текст', up: 'Выше', down: 'Ниже', remove: 'Убрать из чека',
+    imageSettings: 'Настройки растра', dither: 'Растр', fs: 'Диффузия', atkinson: 'Аткинсон', bayer: 'Сетка',
+    threshold: 'Порог', brightness: 'Яркость', contrast: 'Контраст', gamma: 'Гамма', sharpen: 'Резкость',
+    width: 'Ширина', invert: 'Инверсия', auto: 'Авто', on: 'Да', off: 'Нет',
+    rotate: 'Горизонтальное фото вдоль ленты', reset: 'Сбросить настройки', textPlaceholder: 'Что напечатать',
+    fontSize: 'Размер шрифта', size: 'Размер', font: 'Шрифт', sans: 'Без засечек', serif: 'С засечками', mono: 'Моно',
+    align: 'Выравнивание', left: 'Слева', center: 'По центру', right: 'Справа', bold: 'Жирный', inverse: 'Белым по чёрному',
+    inverted: ', тёмный фон инвертирован', emptyText: 'пусто, на чек не попадёт',
+    lines: (n) => plural(n, 'строка', 'строки', 'строк'),
+    mm: 'мм', tooLong: '. Больше {max} мм не печатаю', checking: 'Проверяю принтер',
+    printing: 'Печатает', ready: 'Принтер готов', noAnswer: 'Принтер не отвечает', serverDown: 'Сервер печати недоступен',
+    printingNow: 'Печатаю…', printed: 'Напечатано: {mm} мм{copies}, {s} с.', serverSaid: 'Сервер печати ответил {status}.',
+    serverNoAnswer: 'Сервер печати не отвечает. Проверь, что служба printgui запущена.',
+    cutting: 'Отрезаю…', cutDone: 'Лента отрезана.', testPrinting: 'Печатаю тестовую полоску…', testDone: 'Тестовая полоска напечатана: {mm} мм.',
+    tokenPrompt: 'Серверу печати нужен API-токен:',
+  },
+};
+let lang = (() => {
+  try { const v = localStorage.getItem('printgui.lang'); if (I18N[v]) return v; } catch { /* private mode */ }
+  return (navigator.language || 'en').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+})();
+function tr(key, vars = {}) {
+  const v = I18N[lang][key] ?? I18N.en[key] ?? key;
+  if (typeof v === 'function') return v(vars);
+  return v.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
+}
+const num = (x) => Number(x).toLocaleString(lang);
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.title = tr('title');
+  document.querySelectorAll('[data-i18n]').forEach((e) => { e.textContent = tr(e.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-html]').forEach((e) => { e.innerHTML = tr(e.dataset.i18nHtml); });
+  document.querySelectorAll('[data-i18n-aria]').forEach((e) => { e.setAttribute('aria-label', tr(e.dataset.i18nAria)); });
+  ui.lang.textContent = lang === 'en' ? 'Русский' : 'English';
+  ui.stText.textContent = tr(state.ledKey || 'checking');
+  ui.gapOut.value = gapText();
+}
+
+/* ================================================================ state */
+const IMG_DEFAULTS = { dither: 'fs', brightness: 0, contrast: 0, gamma: 1.4, sharpen: 120, width: 100, invert: 'auto', rotate: false };
+const TXT_DEFAULTS = { font: 'sans', size: 32, bold: false, align: 'left', inverse: false };
+const FAMILY = { sans: 'PG Sans', serif: 'PG Serif', mono: 'PG Mono' };
+const GENERIC = { sans: 'sans-serif', serif: 'serif', mono: 'monospace' };
+
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem('printgui') || '{}'); } catch { return {}; } },
+  set(v) { try { localStorage.setItem('printgui', JSON.stringify(v)); } catch { /* private mode */ } },
+};
+const saved = store.get();
+const pick = (o, keys) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => keys.includes(k)));
+const prefs = {
+  gap: saved.gap ?? 24, cut: saved.cut ?? true,
+  img: { ...IMG_DEFAULTS, ...pick(saved.img, ['dither', 'brightness', 'contrast', 'gamma', 'sharpen']) },
+  txt: { ...TXT_DEFAULTS, ...pick(saved.txt, ['font', 'size']) },
+};
+const savePrefs = () => store.set(prefs);
+
+const state = { W: 576, dpm: 8, maxMm: 3000, fonts: [], fontGen: 0, blocks: [], busy: false, layout: [] };
+let seq = 0;
+
+const ui = {
+  blocks: $('#blocks'), file: $('#fileInput'), addText: $('#addText'), gapline: $('#gapline'),
+  gap: $('#gap'), gapOut: $('#gapOut'), clear: $('#clearAll'), readout: $('#readout'),
+  copies: $('#copies'), cut: $('#cut'), print: $('#printBtn'), msg: $('#msg'),
+  sheet: $('#sheet'), empty: $('#empty'), paper: $('#paper'), ruler: $('#ruler'), feedInner: $('#feedInner'),
+  led: $('#led'), slotLed: $('#slotLed'), stText: $('#stText'), addr: $('#addr'), recheck: $('#recheck'),
+  veil: $('#dropveil'), lang: $('#lang'),
+};
+
+/* ================================================================ image pipeline */
+const BAYER8 = [0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,
+  3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21];
+
+function resizeTo(src, tw, th) {
+  let cur = src, cw = src.width, ch = src.height;
+  while (cw >= tw * 2 && ch >= th * 2) {           // halve first: smooth big downscales
+    const nw = Math.round(cw / 2), nh = Math.round(ch / 2), c = canvas(nw, nh), x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, nw, nh);
+    cur = c; cw = nw; ch = nh;
+  }
+  const out = canvas(tw, th), x = out.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, tw, th);
+  return out;
+}
+
+function base(b) {                                    // resized grayscale, cached per width/rotation
+  const s = b.s, W = state.W;
+  const tw = Math.max(8, Math.round(W * s.width / 200) * 2);
+  const rot = s.rotate && b.src.width > b.src.height;
+  const key = `${tw}|${rot}`;
+  if (b.base && b.base.key === key) return b.base;
+  const sw = rot ? b.src.height : b.src.width, sh = rot ? b.src.width : b.src.height;
+  const flat = canvas(sw, sh), fx = flat.getContext('2d');
+  fx.fillStyle = '#fff'; fx.fillRect(0, 0, sw, sh);  // transparency prints as paper
+  if (rot) { fx.translate(0, sh); fx.rotate(-Math.PI / 2); }
+  fx.drawImage(b.src, 0, 0);
+  const th = Math.max(1, Math.round(sh * tw / sw));
+  const d = resizeTo(flat, tw, th).getContext('2d', { willReadFrequently: true }).getImageData(0, 0, tw, th).data;
+  const gray = new Float32Array(tw * th);
+  for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  return (b.base = { key, gray, w: tw, h: th });
+}
+
+function borderMean(v, w, h) {
+  const k = Math.max(2, Math.floor(Math.min(w, h) * 0.04));
+  let sum = 0, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (y < k || y >= h - k || x < k || x >= w - k) { sum += v[y * w + x]; n++; }
+  }
+  return n ? sum / n : 255;
+}
+
+function unsharp(v, w, h, amount) {
+  if (amount <= 0) return;
+  const sigma = 1.6, r = Math.ceil(sigma * 3), k = [];
+  let ks = 0;
+  for (let i = -r; i <= r; i++) { const g = Math.exp(-(i * i) / (2 * sigma * sigma)); k.push(g); ks += g; }
+  for (let i = 0; i < k.length; i++) k[i] /= ks;
+  const tmp = new Float32Array(v.length), blur = new Float32Array(v.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let i = -r; i <= r; i++) acc += v[y * w + (x + i < 0 ? 0 : x + i >= w ? w - 1 : x + i)] * k[i + r];
+    tmp[y * w + x] = acc;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let i = -r; i <= r; i++) acc += tmp[(y + i < 0 ? 0 : y + i >= h ? h - 1 : y + i) * w + x] * k[i + r];
+    blur[y * w + x] = acc;
+  }
+  const a = amount / 100;
+  for (let i = 0; i < v.length; i++) { const d = v[i] - blur[i]; if (d > 2 || d < -2) v[i] = clamp(v[i] + d * a); }
+}
+
+function dither(v, w, h, mode) {                     // -> Uint8Array, 1 = black dot
+  const out = new Uint8Array(w * h);
+  if (mode === 'threshold') { for (let i = 0; i < out.length; i++) out[i] = v[i] < 128 ? 1 : 0; return out; }
+  if (mode === 'bayer') {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const t = (BAYER8[(y & 7) * 8 + (x & 7)] + 0.5) * 4;
+      out[y * w + x] = v[y * w + x] < t ? 1 : 0;
+    }
+    return out;
+  }
+  const atk = mode === 'atkinson';
+  for (let y = 0; y < h; y++) {
+    const ltr = atk || (y & 1) === 0, dir = ltr ? 1 : -1;   // Floyd-Steinberg runs serpentine
+    for (let n = 0; n < w; n++) {
+      const x = ltr ? n : w - 1 - n, i = y * w + x, old = v[i], val = old < 128 ? 0 : 255;
+      out[i] = val ? 0 : 1;
+      const e = old - val;
+      if (atk) {
+        const f = e / 8;
+        if (x + 1 < w) v[i + 1] += f;
+        if (x + 2 < w) v[i + 2] += f;
+        if (y + 1 < h) { if (x > 0) v[i + w - 1] += f; v[i + w] += f; if (x + 1 < w) v[i + w + 1] += f; }
+        if (y + 2 < h) v[i + 2 * w] += f;
+      } else {
+        const xn = x + dir, xp = x - dir;
+        if (xn >= 0 && xn < w) v[i + dir] += e * 7 / 16;
+        if (y + 1 < h) {
+          if (xp >= 0 && xp < w) v[i + w - dir] += e * 3 / 16;
+          v[i + w] += e * 5 / 16;
+          if (xn >= 0 && xn < w) v[i + w + dir] += e / 16;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function bitsToCanvas(bits, w, h, W) {
+  const c = canvas(W, h), x = c.getContext('2d'), id = x.createImageData(W, h);
+  const d32 = new Uint32Array(id.data.buffer), x0 = (W - w) >> 1;
+  d32.fill(0xFFFFFFFF);
+  for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) if (bits[y * w + i]) d32[y * W + x0 + i] = 0xFF000000;
+  x.putImageData(id, 0, 0);
+  return c;
+}
+
+function imageView(b) {
+  const s = b.s, key = JSON.stringify(s) + '|' + state.W;
+  if (b.view && b.viewKey === key) return b.view;
+  const { gray, w, h } = base(b), v = Float32Array.from(gray), n = w * h;
+  const inv = s.invert === 'on' || (s.invert === 'auto' && borderMean(v, w, h) < 90);
+  if (inv) for (let i = 0; i < n; i++) v[i] = 255 - v[i];
+  const hist = new Uint32Array(256);                  // autocontrast, 1% off each end
+  for (let i = 0; i < n; i++) hist[clamp(Math.round(v[i]))]++;
+  const cut = n * 0.01;
+  let lo = 0, hi = 255, acc = 0;
+  while (lo < 255 && (acc += hist[lo]) <= cut) lo++;
+  acc = 0;
+  while (hi > 0 && (acc += hist[hi]) <= cut) hi--;
+  const span = hi > lo ? 255 / (hi - lo) : 1, off = hi > lo ? lo : 0;
+  const C = s.contrast * 2.55, f = (259 * (C + 255)) / (255 * (259 - C)), B = s.brightness * 2.55, ig = 1 / s.gamma;
+  const lut = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const x = clamp(f * (i - 128) + 128 + B);
+    lut[i] = x >= 240 ? 255 : 255 * Math.pow(x / 255, ig);  // gamma lift + paper-white clip
+  }
+  for (let i = 0; i < n; i++) v[i] = lut[clamp(Math.round((v[i] - off) * span))];
+  unsharp(v, w, h, s.sharpen);
+  b.view = bitsToCanvas(dither(v, w, h, s.dither), w, h, state.W);
+  b.viewKey = key; b.inverted = inv; b.printW = w;
+  return b.view;
+}
+
+/* ================================================================ text */
+function fontCss(s) { return `${s.bold ? 700 : 400} ${s.size}px "${FAMILY[s.font]}", ${GENERIC[s.font]}`; }
+
+function wrapText(ctx, text, maxW) {
+  const lines = [];
+  for (const para of text.replace(/\t/g, '    ').split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const cand = line ? line + ' ' + word : word;
+      if (ctx.measureText(cand).width <= maxW) { line = cand; continue; }
+      if (line) lines.push(line);
+      line = '';
+      for (const ch of word) {                         // longer than the paper: break by characters
+        if (line && ctx.measureText(line + ch).width > maxW) { lines.push(line); line = ''; }
+        line += ch;
+      }
+    }
+    lines.push(line);
+  }
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines;
+}
+
+function textView(b) {
+  const s = b.s, W = state.W, key = JSON.stringify(s) + '|' + b.text + '|' + W + '|' + state.fontGen;
+  if (b.viewKey === key) return b.view;
+  b.viewKey = key; b.view = null; b.lines = 0;
+  if (!b.text.trim()) return null;
+  const pad = s.inverse ? Math.round(s.size * 0.4) : 0;
+  const m = canvas(8, 8).getContext('2d');
+  m.font = fontCss(s);
+  const lines = wrapText(m, b.text, W - 2 * pad - 4);
+  const lh = Math.round(s.size * 1.25), h = lines.length * lh + 2 * pad;
+  const c = canvas(W, h), x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = s.inverse ? '#000' : '#fff'; x.fillRect(0, 0, W, h);
+  x.fillStyle = s.inverse ? '#fff' : '#000'; x.font = fontCss(s);
+  x.textBaseline = 'middle'; x.textAlign = s.align;
+  const ax = s.align === 'center' ? W / 2 : s.align === 'right' ? W - pad - 2 : pad + 2;
+  lines.forEach((ln, i) => x.fillText(ln, ax, pad + i * lh + lh / 2));
+  const id = x.getImageData(0, 0, W, h), d = id.data, thr = s.inverse ? 96 : 160;
+  for (let j = 0; j < d.length; j += 4) {             // hard 1-bit edges, as the head prints them
+    const v = (d[j] + d[j + 1] + d[j + 2]) / 3 < thr ? 0 : 255;
+    d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255;
+  }
+  x.putImageData(id, 0, 0);
+  b.view = c; b.lines = lines.length;
+  return c;
+}
+
+/* ================================================================ fonts */
+async function loadFonts() {
+  const jobs = [];
+  for (const fam of ['sans', 'serif', 'mono']) for (const bold of [false, true]) {
+    const file = fam + (bold ? '-bold' : '');
+    if (!state.fonts.includes(file)) continue;
+    const face = new FontFace(FAMILY[fam], `url(/fonts/${file}.ttf)`, { weight: bold ? '700' : '400' });
+    jobs.push(face.load().then((f) => document.fonts.add(f)).catch(() => {}));
+  }
+  await Promise.all(jobs);
+  state.fontGen++;
+  schedule();
+}
+
+/* ================================================================ blocks */
+function rangeCtl(b, key, label, min, max, step, fmt) {
+  const out = el('output', {}, fmt(b.s[key]));
+  const inp = el('input', { type: 'range', min, max, step, value: b.s[key], 'aria-label': label });
+  inp.addEventListener('input', () => { b.s[key] = +inp.value; out.value = fmt(b.s[key]); changed(b, key); });
+  return el('label', { class: 'ctl' }, el('span', {}, label), inp, out);
+}
+function segCtl(b, key, label, options) {
+  const name = `b${b.id}-${key}`;
+  const seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': label },
+    options.map(([val, text]) => {
+      const inp = el('input', { type: 'radio', name, value: val, checked: b.s[key] === val });
+      inp.addEventListener('change', () => { b.s[key] = val; changed(b, key); });
+      return el('label', {}, inp, el('span', {}, text));
+    }));
+  return el('div', { class: 'ctl wide' }, el('span', {}, label), seg);
+}
+function checkCtl(b, key, label) {
+  const inp = el('input', { type: 'checkbox', checked: !!b.s[key] });
+  inp.addEventListener('change', () => { b.s[key] = inp.checked; changed(b, key); });
+  return el('label', { class: 'check' }, inp, label);
+}
+const REMEMBER = new Set(['dither', 'brightness', 'contrast', 'gamma', 'sharpen', 'font', 'size']);
+function changed(b, key) {
+  if (REMEMBER.has(key)) {           // new blocks start from the last used tone/font settings
+    (b.type === 'image' ? prefs.img : prefs.txt)[key] = b.s[key];
+    savePrefs();
+  }
+  if (b.type === 'text') styleTextarea(b);
+  schedule();
+}
+
+function styleTextarea(b) {
+  if (!b.ta) return;
+  b.ta.style.fontFamily = `"${FAMILY[b.s.font]}", ${GENERIC[b.s.font]}`;
+  b.ta.style.fontWeight = b.s.bold ? '700' : '400';
+  b.ta.style.textAlign = b.s.align;
+}
+
+function iconBtn(label, glyph, onclick, cls = '') {
+  return el('button', { class: 'icon ' + cls, type: 'button', 'aria-label': label, title: label, onclick }, glyph);
+}
+
+function buildBlock(b) {
+  b.metaEl = el('span', { class: 'meta' });
+  b.numEl = el('span', { class: 'num' });
+  b.up = iconBtn(tr('up'), '↑', () => move(b, -1));
+  b.down = iconBtn(tr('down'), '↓', () => move(b, 1));
+  const lead = b.type === 'image'
+    ? (b.thumb = el('canvas', { class: 'thumb', width: 112, height: 84, 'aria-hidden': 'true' }))
+    : el('span', { class: 'thumb thumb-text', 'aria-hidden': 'true' }, 'Aa');
+  const name = b.type === 'text' ? tr('text') : b.pasted ? tr('pasted') : b.name;
+  const head = el('div', { class: 'head' }, lead,
+    el('div', { class: 'title' }, el('span', { class: 'name', title: name }, name), b.metaEl),
+    el('div', { class: 'tools' }, b.up, b.down, iconBtn(tr('remove'), '×', () => remove(b), 'del')));
+  let body;
+  if (b.type === 'image') {
+    const det = el('details', { class: 'settings', open: !matchMedia('(max-width: 960px)').matches },
+      el('summary', {}, tr('imageSettings')),
+      el('div', { class: 'ctls' },
+        segCtl(b, 'dither', tr('dither'), ['fs', 'atkinson', 'bayer', 'threshold'].map((k) => [k, tr(k)])),
+        rangeCtl(b, 'brightness', tr('brightness'), -50, 50, 1, (v) => (v > 0 ? '+' : '') + v),
+        rangeCtl(b, 'contrast', tr('contrast'), -50, 50, 1, (v) => (v > 0 ? '+' : '') + v),
+        rangeCtl(b, 'gamma', tr('gamma'), 0.6, 2.4, 0.1, (v) => num((+v).toFixed(1))),
+        rangeCtl(b, 'sharpen', tr('sharpen'), 0, 300, 10, (v) => v + '%'),
+        rangeCtl(b, 'width', tr('width'), 20, 100, 5, (v) => Math.round(state.W / state.dpm * v / 100) + ' ' + tr('mm')),
+        segCtl(b, 'invert', tr('invert'), ['auto', 'on', 'off'].map((k) => [k, tr(k)])),
+        el('div', { class: 'ctl wide' }, el('span'), checkCtl(b, 'rotate', tr('rotate'))),
+        el('div', { class: 'ctl wide' }, el('span'), el('button', {
+          class: 'linkbtn', type: 'button',
+          onclick: () => { Object.assign(b.s, IMG_DEFAULTS); prefs.img = { ...IMG_DEFAULTS }; savePrefs(); rebuild(b); },
+        }, tr('reset')))));
+    b.details = det;
+    body = det;
+  } else {
+    b.ta = el('textarea', { rows: 3, placeholder: tr('textPlaceholder'), 'aria-label': tr('text') });
+    b.ta.value = b.text;
+    b.ta.addEventListener('input', () => { b.text = b.ta.value; schedule(); });
+    styleTextarea(b);
+    const sizeText = () => num((b.s.size / state.dpm).toFixed(1)) + ' ' + tr('mm');
+    const size = el('input', { type: 'range', min: 14, max: 120, step: 2, value: b.s.size, 'aria-label': tr('fontSize') });
+    const sizeOut = el('output', {}, sizeText());
+    size.addEventListener('input', () => { b.s.size = +size.value; sizeOut.value = sizeText(); changed(b, 'size'); });
+    const seg = (key, label, opts) => segCtl(b, key, label, opts).querySelector('.seg');
+    body = el('div', {}, b.ta, el('div', { class: 'text-tools' },
+      seg('font', tr('font'), ['sans', 'serif', 'mono'].map((k) => [k, tr(k)])),
+      el('label', { class: 'size' }, tr('size'), size, sizeOut),
+      seg('align', tr('align'), ['left', 'center', 'right'].map((k) => [k, tr(k)])),
+      checkCtl(b, 'bold', tr('bold')),
+      checkCtl(b, 'inverse', tr('inverse'))));
+  }
+  b.el = el('li', { class: 'block', 'data-id': b.id }, b.numEl, el('div', { class: 'main' }, head, body));
+}
+
+function rebuild(b) {
+  const old = b.el;
+  buildBlock(b);
+  old.replaceWith(b.el);
+  renderList(); schedule();
+}
+
+function renderList() {
+  const n = state.blocks.length;
+  state.blocks.forEach((b, i) => {
+    if (ui.blocks.children[i] !== b.el) ui.blocks.insertBefore(b.el, ui.blocks.children[i] || null);
+    b.numEl.textContent = i + 1;
+    b.up.disabled = i === 0; b.down.disabled = i === n - 1;
+  });
+  while (ui.blocks.children.length > n) ui.blocks.lastElementChild.remove();
+  ui.gapline.hidden = n < 2;
+  ui.clear.hidden = n === 0;
+}
+
+function addBlock(b) {
+  b.id = ++seq;
+  if (b.type === 'image') state.blocks.forEach((o) => { if (o.details) o.details.open = false; });
+  buildBlock(b);
+  state.blocks.push(b);
+  renderList(); schedule();
+  return b;
+}
+
+async function addImageFile(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch {
+    return say(tr('cantOpen', { name: file.name || tr('picture') }), 'err');
+  }
+  const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));   // phone photos: keep it light
+  const src = k < 1 ? resizeTo(bmp, Math.round(bmp.width * k), Math.round(bmp.height * k)) : bmp;
+  const pasted = !file.name || file.name === 'image.png';
+  addBlock({ type: 'image', name: file.name, pasted, src, s: { ...prefs.img } });
+  say('');
+}
+
+function addTextBlock(text = '') {
+  const b = addBlock({ type: 'text', text, s: { ...prefs.txt } });
+  b.ta.focus();
+  return b;
+}
+
+function move(b, d) {
+  const i = state.blocks.indexOf(b), j = i + d;
+  if (j < 0 || j >= state.blocks.length) return;
+  [state.blocks[i], state.blocks[j]] = [state.blocks[j], state.blocks[i]];
+  renderList(); schedule();
+  (d < 0 ? b.up : b.down).focus();
+}
+
+function remove(b) {
+  state.blocks.splice(state.blocks.indexOf(b), 1);
+  renderList(); schedule();
+}
+
+/* ================================================================ compose + preview */
+let raf = 0;
+function schedule() { if (!raf) raf = requestAnimationFrame(render); }
+
+function render() {
+  raf = 0;
+  const W = state.W, parts = [];
+  for (const b of state.blocks) {
+    const v = b.type === 'image' ? imageView(b) : textView(b);
+    if (b.type === 'image') {
+      b.metaEl.textContent = `${mm(b.printW)} × ${mm(v.height)} ${tr('mm')}` + (b.s.invert === 'auto' && b.inverted ? tr('inverted') : '');
+      const tx = b.thumb.getContext('2d'), th = Math.min(140, Math.round(112 * v.height / W));
+      if (b.thumb.height !== th) b.thumb.height = th;
+      tx.imageSmoothingQuality = 'high'; tx.drawImage(v, 0, 0, 112, th);
+    } else {
+      b.metaEl.textContent = v ? `${b.lines} ${tr('lines', b.lines)}, ${mm(v.height)} ${tr('mm')}` : tr('emptyText');
+    }
+    if (v && v.height) parts.push([b, v]);
+  }
+  const gap = prefs.gap;
+  const H = parts.reduce((a, [, v]) => a + v.height, 0) + Math.max(0, parts.length - 1) * gap;
+  state.layout = [];
+  ui.sheet.hidden = !H; ui.empty.hidden = !!H;
+  const total = mm(H), copies = clampCopies(), over = total > state.maxMm;
+  ui.readout.innerHTML = `<b>${total}</b> ${tr('mmPaper')}${H && copies > 1 ? ` × ${copies}` : ''}` + (over ? tr('tooLong', { max: state.maxMm }) : '');
+  ui.readout.classList.toggle('over', over);
+  ui.print.disabled = !H || over || state.busy;
+  if (!H) { ui.ruler.innerHTML = ''; return; }
+  ui.sheet.width = W; ui.sheet.height = H;
+  const ctx = ui.sheet.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  let y = 0;
+  for (const [b, v] of parts) { ctx.drawImage(v, 0, y); state.layout.push([b, y, y + v.height]); y += v.height + gap; }
+  layoutRuler();
+}
+
+
+function layoutRuler() {
+  if (ui.sheet.hidden) return;
+  const r = ui.sheet.getBoundingClientRect(), f = ui.feedInner.getBoundingClientRect(), p = ui.paper.getBoundingClientRect();
+  if (!r.width) return;
+  const scale = r.width / state.W, H = ui.sheet.height, step = 10 * state.dpm;
+  ui.ruler.style.top = (r.top - f.top) + 'px';
+  ui.ruler.style.left = (p.right - f.left + 6) + 'px';
+  const hp = H * scale;
+  let svg = `<svg width="36" height="${Math.ceil(hp) + 8}" viewBox="0 0 36 ${Math.ceil(hp) + 8}" font-family="IBM Plex Sans, sans-serif" font-size="10.5" fill="currentColor">`;
+  svg += `<line x1="0.5" y1="0" x2="0.5" y2="${hp}" stroke="currentColor" stroke-width="1"/>`;
+  for (let d = 0, i = 0; d <= H; d += step, i++) {
+    const yy = Math.round(d * scale) + 0.5, big = i % 5 === 0;
+    svg += `<line x1="0" y1="${yy}" x2="${big ? 9 : 5}" y2="${yy}" stroke="currentColor"/>`;
+    if (big && i) svg += `<text x="12" y="${yy + 3.5}">${i * 10}</text>`;
+  }
+  ui.ruler.innerHTML = svg + '</svg>';
+}
+
+/* ================================================================ print + status */
+function clampCopies() {
+  const n = Math.round(+ui.copies.value || 1);
+  return Math.max(1, Math.min(20, n));
+}
+
+function say(text, kind = '') { ui.msg.textContent = text; ui.msg.className = 'msg' + (kind ? ' ' + kind : ''); }
+
+function setLed(kind, key) {
+  for (const l of [ui.led, ui.slotLed]) l.className = 'led ' + kind;
+  state.ledKey = key;
+  ui.stText.textContent = tr(key);
+}
+
+async function refreshStatus() {
+  try {
+    const r = await fetch('/api/status', { cache: 'no-store' });
+    if (!r.ok) throw new Error();
+    const j = await r.json();
+    ui.addr.textContent = j.printer;
+    if (j.dots !== state.W) { state.W = j.dots; state.blocks.forEach((b) => { b.viewKey = null; b.base = null; }); }
+    state.dpm = j.dots_per_mm; state.maxMm = j.max_mm;
+    if (j.fonts.join() !== state.fonts.join()) { state.fonts = j.fonts; loadFonts(); }
+    if (state.busy || j.busy) setLed('busy', 'printing');
+    else if (j.online) setLed('on', 'ready');
+    else setLed('off', 'noAnswer');
+  } catch {
+    setLed('off', 'serverDown');
+  }
+  schedule();
+}
+
+let token = '';
+try { token = localStorage.getItem('printgui.token') || ''; } catch { /* private mode */ }
+
+async function apiFetch(url, opts = {}) {
+  const go = () => fetch(url, { ...opts, headers: { 'X-Source': 'gui', ...(opts.headers || {}),
+    ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
+  let r = await go();
+  if (r.status === 401) {                      // server runs with API_TOKEN: ask once, remember
+    const t = prompt(tr('tokenPrompt'));
+    if (t && t.trim()) {
+      token = t.trim();
+      try { localStorage.setItem('printgui.token', token); } catch { /* private mode */ }
+      r = await go();
+    }
+  }
+  return r;
+}
+
+async function postJob(url, opts, busyText, done) {
+  if (state.busy) return false;
+  state.busy = true; ui.print.disabled = true;
+  setLed('busy', 'printing'); say(busyText);
+  try {
+    const r = await apiFetch(url, { method: 'POST', ...opts });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || tr('serverSaid', { status: r.status }));
+    say(done(j), 'ok');
+    setLed('on', 'ready');
+  } catch (e) {
+    say(e instanceof TypeError ? tr('serverNoAnswer') : e.message, 'err');
+  } finally {
+    state.busy = false; schedule(); refreshStatus();
+  }
+  return true;
+}
+
+async function doPrint() {
+  if (state.busy || ui.print.disabled) return;
+  await document.fonts.ready;
+  if (raf) { cancelAnimationFrame(raf); render(); }
+  if (ui.sheet.hidden) return;
+  const copies = clampCopies(), cut = ui.cut.checked;
+  const blob = await new Promise((res) => ui.sheet.toBlob(res, 'image/png'));
+  ui.print.textContent = tr('printingNow');
+  await postJob(`/api/print?copies=${copies}&cut=${cut ? 1 : 0}`, { headers: { 'Content-Type': 'image/png' }, body: blob }, '',
+    (j) => tr('printed', { mm: j.mm, copies: j.copies > 1 ? ` × ${j.copies}` : '', s: num(j.seconds) }));
+  ui.print.textContent = tr('print');
+}
+
+/* ================================================================ input: files, paste, drop */
+ui.file.addEventListener('change', () => { [...ui.file.files].forEach(addImageFile); ui.file.value = ''; });
+ui.addText.addEventListener('click', () => addTextBlock());
+ui.clear.addEventListener('click', () => { state.blocks.length = 0; renderList(); schedule(); say(''); });
+ui.print.addEventListener('click', doPrint);
+ui.recheck.addEventListener('click', refreshStatus);
+$('#cutNow').addEventListener('click', () => postJob('/api/cut', {}, tr('cutting'), () => tr('cutDone')));
+$('#testStrip').addEventListener('click', () => postJob('/api/test', {}, tr('testPrinting'), (j) => tr('testDone', { mm: j.mm })));
+ui.lang.addEventListener('click', () => {
+  lang = lang === 'en' ? 'ru' : 'en';
+  try { localStorage.setItem('printgui.lang', lang); } catch { /* private mode */ }
+  applyStatic();
+  state.blocks.forEach(rebuild);
+  schedule();
+});
+ui.copies.addEventListener('input', schedule);
+ui.cut.checked = prefs.cut;
+ui.paper.classList.toggle('torn', !prefs.cut);
+ui.cut.addEventListener('change', () => { prefs.cut = ui.cut.checked; savePrefs(); ui.paper.classList.toggle('torn', !prefs.cut); });
+ui.gap.value = prefs.gap;
+const gapText = () => `${num(prefs.gap / state.dpm)} ${tr('mm')}`;
+ui.gapOut.value = gapText();
+ui.gap.addEventListener('input', () => { prefs.gap = +ui.gap.value; ui.gapOut.value = gapText(); savePrefs(); schedule(); });
+
+ui.sheet.addEventListener('click', (e) => {
+  const y = e.offsetY * state.W / ui.sheet.clientWidth;
+  const hit = state.layout.find(([, a, z]) => y >= a && y < z);
+  if (!hit) return;
+  const b = hit[0];
+  if (b.details) b.details.open = true;
+  b.el.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  b.el.classList.add('hit');
+  setTimeout(() => b.el.classList.remove('hit'), 1400);
+  if (b.ta) b.ta.focus({ preventScroll: true });
+});
+
+document.addEventListener('paste', (e) => {
+  const items = [...(e.clipboardData?.items || [])];
+  const files = items.filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
+  if (files.length) { e.preventDefault(); files.forEach(addImageFile); return; }
+  if (e.target.closest?.('textarea, input')) return;
+  const text = e.clipboardData?.getData('text/plain');
+  if (text && text.trim()) { e.preventDefault(); addTextBlock(text); }
+});
+
+let dragDepth = 0;
+const draggingFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (!draggingFiles(e)) return; e.preventDefault(); dragDepth++; ui.veil.hidden = false; });
+window.addEventListener('dragover', (e) => { if (draggingFiles(e)) e.preventDefault(); });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; ui.veil.hidden = true; } });
+window.addEventListener('drop', (e) => {
+  e.preventDefault(); dragDepth = 0; ui.veil.hidden = true;
+  const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|bmp|avif|heic)$/i.test(f.name));
+  if (files.length) return files.forEach(addImageFile);
+  const text = e.dataTransfer?.getData('text/plain');
+  if (text && text.trim()) addTextBlock(text);
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); doPrint(); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
+new ResizeObserver(() => layoutRuler()).observe(ui.paper);
+
+applyStatic();
+refreshStatus();
+schedule();
+})();
+</script>
+</body>
+</html>

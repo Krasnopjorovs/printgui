@@ -1,0 +1,15 @@
+{
+  "source": "family",
+  "cut": true,
+  "blocks": [
+    {
+      "type": "heading",
+      "text": "Shopping"
+    },
+    {
+      "type": "text",
+      "text": "☐ Milk\n☐ Bread\n☐ Apples ×6\n☐ Coffee beans\n☐ Batteries AA",
+      "size": 32
+    }
+  ]
+}
