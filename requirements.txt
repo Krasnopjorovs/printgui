@@ -1,2 +1,3 @@
 pillow>=8
 qrcode>=6
+cryptography>=3.4

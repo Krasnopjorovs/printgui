@@ -20,7 +20,8 @@ def test_handshake_and_tool_list(server):
     status, body = server.post("/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert status == 202 and body is None
     names = [t["name"] for t in rpc(server, "tools/list")["result"]["tools"]]
-    assert names == ["print_receipt", "preview_receipt", "printer_status", "cut_paper", "list_jobs"]
+    assert names == ["print_receipt", "preview_receipt", "printer_status", "cut_paper", "list_jobs",
+                     "list_friends", "send_to_friend"]
 
 
 def test_unknown_protocol_version_gets_the_latest(server):

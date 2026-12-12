@@ -18,8 +18,8 @@ jobs:
       - name: Fonts
         run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
       - name: Dependencies
-        run: pip install pillow qrcode pytest openapi-spec-validator opencv-python-headless
+        run: pip install pillow qrcode cryptography pytest openapi-spec-validator opencv-python-headless
       - name: Tests
         run: pytest -q
       - name: Installer syntax
-        run: bash -n install.sh
+        run: bash -n install.sh && bash -n relay/install-relay.sh

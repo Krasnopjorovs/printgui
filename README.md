@@ -9,9 +9,10 @@ printgui is a small server for ESC/POS receipt printers (80 mm or 58 mm) that si
 - **A web page.** Drop photos, paste pictures or text, take a photo with your phone. The preview shows the receipt dot for dot, exactly as it will come out of the printer.
 - **An HTTP API.** Build a receipt from blocks: headings, text, tables, images, QR codes, lines. There is an OpenAPI 3.1 spec and a short guide written for agents.
 - **An MCP server.** AI agents (Claude or any other MCP client) can preview and print receipts.
+- **Friends.** Send a receipt to a friend's printer and it comes out there with your name on it. Messages are end-to-end encrypted through a small relay, and printers print only for friends. See [docs/friends.md](docs/friends.md).
 - **One print queue for everyone.** It keeps a job history and makes repeated requests safe with idempotency keys. A paper limit per hour stops a runaway script from emptying the roll.
 
-The whole thing is one Python file and one HTML file. It needs only Pillow and qrcode.
+The whole thing is one Python file and one HTML file. It needs only Pillow and qrcode, plus cryptography for friends.
 
 ![Example receipts printed through the API](docs/images/receipts.png)
 
@@ -78,9 +79,20 @@ echo 'Hello' | curl -H 'Content-Type: text/plain' --data-binary @- 'http://local
 `POST /api/v1/preview` takes the same body and returns the PNG that would be printed, without using paper.
 There is a tiny Python client in [examples/client.py](examples/client.py). The full reference is in [docs/api.md](docs/api.md).
 
+## Send to friends
+
+Run a relay on any public server (`sudo ./relay/install-relay.sh --domain relay.example.com`) and turn friends on in printgui:
+
+```bash
+sudo ./install.sh --relay https://relay.example.com --name "Anna" --tz Europe/Berlin
+```
+
+In the web page, **Friends** → **Create invitation** gives you a code (or a printed QR card) for one person. Your friend pastes it under **Add a friend**. After that, compose a receipt and press **Send…**.
+At night, messages wait until morning, and every friend has a daily paper limit. How it works, the settings and the protocol are in [docs/friends.md](docs/friends.md).
+
 ## Use it from an AI agent
 
-- **MCP.** The endpoint is `http://<server>:8077/mcp` (Streamable HTTP). Tools: `print_receipt`, `preview_receipt`, `printer_status`, `cut_paper`, `list_jobs`.
+- **MCP.** The endpoint is `http://<server>:8077/mcp` (Streamable HTTP). Tools: `print_receipt`, `preview_receipt`, `printer_status`, `cut_paper`, `list_jobs`, and with friends turned on `list_friends` and `send_to_friend`.
   With Claude Code: `claude mcp add --transport http printer http://<server>:8077/mcp`
 - **OpenAPI.** Point any tool-calling framework at `http://<server>:8077/api/v1/openapi.json`.
 - **Plain instructions.** `http://<server>:8077/api/v1/guide` (also served as `/llms.txt`) explains the API in one page, made for a model to read.
@@ -105,7 +117,10 @@ Set them as environment variables, or in `/etc/printgui/printgui.env` when insta
 | `MAX_MM` | 3000 | Longest single job |
 | `PAPER_MM_PER_HOUR` | 5000 | Paper for all jobs together per hour, 0 = no limit |
 | `MIN_PRINT_SPEED` / `NUDGE_SECONDS` | 40 / 2.5 | How long to keep the connection alive after a job (see [docs/printers.md](docs/printers.md)) |
-| `STATE_DIRECTORY` | next to server.py | Where `jobs.jsonl` (job history) is kept |
+| `STATE_DIRECTORY` | next to server.py | Where `jobs.jsonl` (job history), and with friends `friends.json` (your keys) and received messages, are kept |
+| `RELAY_URL` / `FRIEND_NAME` | (empty) / host name | Turn on friends and choose how they see you |
+| `FRIENDS_QUIET` / `FRIENDS_MM_PER_DAY` / `FRIENDS_MAX_MM` | 22-7 / 1000 / 600 | When friends' messages wait instead of printing |
+| `TZ` | system | Time zone for quiet hours and dates, e.g. `Europe/Berlin` |
 
 ## Getting good prints
 
@@ -121,11 +136,11 @@ Do not expose printgui to the internet directly. If you need that, put it behind
 ## Development
 
 ```bash
-pip install pillow qrcode pytest openapi-spec-validator opencv-python-headless
+pip install pillow qrcode cryptography pytest openapi-spec-validator opencv-python-headless
 pytest -q
 ```
 
-The tests run printgui against fake printers, including one that sends status bytes and reads slowly, and one with the "lazy network board" quirk. They decode the ESC/POS stream back into an image and compare it with the preview.
+The tests run printgui against fake printers, including one that sends status bytes and reads slowly, and one with the "lazy network board" quirk. They decode the ESC/POS stream back into an image and compare it with the preview. For friends, the tests start a relay and several printgui servers and check four things: friends exchange messages, strangers and reused invitations are ignored, the quiet hours and paper limits hold messages back, and the relay never sees plain text.
 
 ## License
 

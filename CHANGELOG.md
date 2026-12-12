@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 — 2026-12-12
+
+Friends: send a receipt to a friend's printer.
+
+- Friends panel in the web page: your name, invitations (a code or a printed QR card), add a friend, the friend list, **Send…** for the current receipt, and the message history with pictures and status.
+- End-to-end encrypted through a relay (X25519 + ChaCha20-Poly1305, Ed25519 signatures). The relay sees no names, no content and no friend lists. Printers print only for friends; friendship needs an invitation, which works once.
+- Received messages print with a header (who, when). They wait during the quiet hours, over a per-friend daily paper limit, or when longer than the limit. The sender sees when a message has been printed.
+- `relay/relay.py` (one file, SQLite) and `relay/install-relay.sh` (systemd + Caddy).
+- API: `/api/v1/friends…`, `/api/v1/messages…`. MCP: `list_friends`, `send_to_friend`.
+- `install.sh`: `--relay`, `--name`, `--tz`.
+- Fix: the job history is written before the caller gets the answer, so a restart right after a job no longer loses it.
+
 ## 1.0.0 — 2026-12-12
 
 First public release.

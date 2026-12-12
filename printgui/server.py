@@ -37,11 +37,11 @@ import urllib.request
 import uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def env(name, default, cast=str):
@@ -68,7 +68,15 @@ MAX_FETCH = env("MAX_FETCH_MB", 25, int) * 1024 * 1024
 API_TOKEN = env("API_TOKEN", "")               # optional: require "Authorization: Bearer <token>"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
-JOB_LOG = env("JOB_LOG", os.path.join(os.environ.get("STATE_DIRECTORY") or HERE, "jobs.jsonl"))
+STATE_DIR = os.environ.get("STATE_DIRECTORY") or HERE
+JOB_LOG = env("JOB_LOG", os.path.join(STATE_DIR, "jobs.jsonl"))
+RELAY_URL = env("RELAY_URL", "")                 # turns on friends: https://relay.example.com
+FRIEND_NAME = env("FRIEND_NAME", "")            # how friends see you (default: host name)
+FRIENDS_QUIET = env("FRIENDS_QUIET", "22-7")    # hold friends' messages between these hours
+FRIENDS_MM_PER_DAY = env("FRIENDS_MM_PER_DAY", 1000, int)  # paper per friend per 24 h, 0 = no limit
+FRIENDS_MAX_MM = env("FRIENDS_MAX_MM", 600, int)          # longer messages wait for you
+FRIENDS_PRINT_CONNECT = env("FRIENDS_PRINT_CONNECT", "1") not in ("0", "false", "no", "off")
+FRIENDS_POLL_WAIT = env("FRIENDS_POLL_WAIT", 25, int)
 FONT_DIRS = [d for d in env("FONT_DIRS", "/usr/share/fonts/truetype/dejavu:/usr/share/fonts/dejavu:"
                                           "/usr/share/fonts/TTF").split(":") if d]
 
@@ -847,14 +855,14 @@ def worker():
             job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
         job["_tf"] = time.time()
         job.pop("_sections", None)
-        job["_done"].set()
         print(f"job {job['id']} {job['kind']} {job['status']} {job['mm']} mm x{job['copies']} "
               f"from {job['source']}" + (f": {job['error']}" if job["error"] else ""), flush=True)
-        try:
+        try:  # history first, then wake the caller: a restart right after the answer loses nothing
             with open(JOB_LOG, "a", encoding="utf-8") as f:
                 f.write(json.dumps(public(job), ensure_ascii=False) + "\n")
         except OSError:
             pass
+        job["_done"].set()
 
 
 def load_history():
@@ -901,7 +909,7 @@ def status():
         "dots": DOTS, "dots_per_mm": DOTS_PER_MM, "print_width_mm": round(DOTS / DOTS_PER_MM, 1),
         "mode": MODE, "speed": SPEED, "max_mm": MAX_MM, "paper_mm_per_hour": PAPER_MM_PER_HOUR,
         "paper_used_last_hour_mm": paper_last_hour(), "fonts": [k for k in FONT_FILES if font_path(k)],
-        "qr": qr_available(), "block_types": list(BLOCKS),
+        "qr": qr_available(), "block_types": list(BLOCKS), "friends": friends_status(),
     }
 
 
@@ -909,6 +917,90 @@ def wait_for(job, wait, timeout=600):
     if wait:
         job["_done"].wait(timeout)
     return public(job)
+
+
+# ---------------------------------------------------------------- friends (optional)
+
+try:
+    from friends import FriendError, Friends
+except ImportError as _e:  # python3-cryptography missing: everything else still works
+    Friends, _FRIENDS_IMPORT_ERROR = None, str(_e)
+
+    class FriendError(Exception):
+        status = 400
+
+FRIENDS = None
+FRIENDS_OFF_REASON = "sending to friends is off: set RELAY_URL (see docs/friends.md)"
+
+INVITE_TEXT = {
+    "en": ("Print to me", "Scan the code or copy it. Then in printgui open Friends, Add a friend, and paste it.",
+           "For one person, valid until {date}."),
+    "ru": ("Печатай мне", "Отсканируй код или скопируй его. Потом в printgui открой «Друзья» → «Добавить друга» и вставь.",
+           "Для одного человека, действует до {date}."),
+}
+
+
+class PrinterBridge:
+    """What the friends module needs from the printer side."""
+
+    @property
+    def dpm(self):
+        return DOTS_PER_MM
+
+    def png(self, bw):
+        return png_bytes(bw)
+
+    def bw_from_png(self, data):
+        im = open_image(data, "message")
+        if im.width > 4000 or im.height > 40000:
+            raise BadRequest("message: the picture is too large")
+        gray = flatten(im)
+        if not is_bilevel(gray):
+            return photo_to_bw(gray, image_options({}, "message"))
+        if gray.width > DOTS:  # sent from a wider printer: shrink to fit
+            gray = gray.resize((DOTS, max(1, round(gray.height * DOTS / gray.width))), LANCZOS)
+        return place(to_bw(gray), "center")
+
+    def card(self, title, subtitle):
+        return stack([render_text(title, size=30, bold=True), render_text(subtitle, size=20),
+                      block_rule({"type": "rule", "style": "dashed"}, "card")], 6)
+
+    def print(self, images, source):
+        bw = stack(images, 16)
+        try:
+            job, _ = enqueue("print", [(bw, SPEED, b"", b"")], round(bw.height / DOTS_PER_MM), 1, True, source, None)
+        except PermissionError as e:
+            return {"status": "error", "error": str(e)}
+        return wait_for(job, True)
+
+
+def invite_card(code, expires, lang):
+    t = INVITE_TEXT.get(lang, INVITE_TEXT["en"])
+    date = time.strftime("%d.%m.%Y", time.localtime(expires))
+    qr = block_qr({"type": "qr", "data": code, "size_mm": min(50, DOTS / DOTS_PER_MM), "error_correction": "L"}, "invite")
+    return stack([render_text("✉ " + t[0], size=40, bold=True, align="center"),
+                  render_text(FRIENDS.name, size=28, align="center"), qr,
+                  render_text(t[1], size=22, align="center"),
+                  render_text(t[2].format(date=date), size=20, align="center")], 12)
+
+
+def friends_status():
+    return FRIENDS.summary() if FRIENDS else {"enabled": False, "reason": FRIENDS_OFF_REASON}
+
+
+def start_friends():
+    global FRIENDS, FRIENDS_OFF_REASON
+    if not RELAY_URL:
+        return
+    if Friends is None:
+        FRIENDS_OFF_REASON = f"sending to friends needs the python3-cryptography package ({_FRIENDS_IMPORT_ERROR})"
+        print("printgui: " + FRIENDS_OFF_REASON, flush=True)
+        return
+    FRIENDS = Friends(STATE_DIR, RELAY_URL, FRIEND_NAME or socket.gethostname(), PrinterBridge(),
+                      quiet=FRIENDS_QUIET, mm_per_day=FRIENDS_MM_PER_DAY, max_mm=FRIENDS_MAX_MM,
+                      print_connect=FRIENDS_PRINT_CONNECT, poll_wait=FRIENDS_POLL_WAIT, version=VERSION,
+                      log=lambda m: print(m, flush=True))
+    FRIENDS.start()
 
 
 # ---------------------------------------------------------------- schemas, docs
@@ -1026,6 +1118,20 @@ def openapi(host):
             "/api/v1/jobs/{id}": {"get": {"operationId": "getJob", "summary": "One job",
                                           "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
                                           "responses": {"200": {"description": "job", **job_resp}, "404": err}}},
+            "/api/v1/friends": {"get": {"operationId": "listFriends", "summary": "Printer friends you can send to",
+                                        "responses": {"200": {"description": "friends", "content": {"application/json": {
+                                            "schema": {"type": "object"}}}}, "409": err}}},
+            "/api/v1/friends/{friend}/send": {"post": {
+                "operationId": "sendToFriend", "summary": "Print a receipt on a friend's printer (end-to-end encrypted)",
+                "parameters": [{"name": "friend", "in": "path", "required": True, "schema": {"type": "string"},
+                                "description": "the friend's name or id"}],
+                "requestBody": body,
+                "responses": {"200": {"description": "sent to the friend's relay", "content": {"application/json": {
+                    "schema": {"type": "object"}}}}, "400": err, "404": err, "409": err, "502": err}}},
+            "/api/v1/messages": {"get": {"operationId": "listMessages", "summary": "Sent and received messages",
+                                         "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}}],
+                                         "responses": {"200": {"description": "messages", "content": {"application/json": {
+                                             "schema": {"type": "object"}}}}, "409": err}}},
             "/api/v1/cut": {"post": {"operationId": "cutPaper", "summary": "Feed and cut now",
                                      "responses": {"200": {"description": "cut", **job_resp}, "502": err}}},
             "/api/v1/test": {"post": {"operationId": "printTestStrip", "summary": "Print the calibration strip (about 19 cm)",
@@ -1096,6 +1202,15 @@ Streamable HTTP endpoint: http://{host}/mcp
 Tools: print_receipt, preview_receipt (returns the image), printer_status, cut_paper, list_jobs.
 Claude Code:  claude mcp add --transport http printer http://{host}/mcp
 
+## Friends: print on someone else's printer
+When the server has RELAY_URL set, receipts can go to friends' printers, end-to-end encrypted.
+Friendship is made in the GUI with an invitation code; agents only send.
+- GET  /api/v1/friends            who you can send to (name, id)
+- POST /api/v1/friends/<name or id>/send   same body as /api/v1/print (JSON document, image or text)
+- GET  /api/v1/messages           sent and received messages with their status
+MCP tools: list_friends, send_to_friend. The friend's printer adds a header with your name and the time,
+and holds messages during their quiet hours.
+
 ## Limits and errors
 - One job at most {max_mm} mm; all jobs together at most {per_hour} mm per hour (HTTP 429 above that).
 - Errors are JSON: {{"ok": false, "error": "blocks[2].size: 300 is out of range, allowed 10..200"}}.
@@ -1133,6 +1248,17 @@ MCP_TOOLS = [
     {"name": "list_jobs", "title": "Recent print jobs", "description": "Recent print jobs, newest first.",
      "inputSchema": {"type": "object", "additionalProperties": False,
                      "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 10}}}},
+    {"name": "list_friends", "title": "Printer friends",
+     "description": "People whose printers you can send receipts to (only when friends are turned on).",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "send_to_friend", "title": "Send a receipt to a friend's printer",
+     "description": ("Print a receipt on a friend's printer, end-to-end encrypted through the relay. Same blocks as "
+                     "print_receipt. 'friend' is the friend's name or id from list_friends. Their printer adds a "
+                     "header with your name and the time; at night it waits until morning."),
+     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["friend", "blocks"],
+                     "properties": {"friend": {"type": "string"},
+                                    "blocks": DOCUMENT_SCHEMA["properties"]["blocks"],
+                                    "gap_mm": DOCUMENT_SCHEMA["properties"]["gap_mm"]}}},
 ]
 
 
@@ -1162,6 +1288,15 @@ def mcp_call(name, args, source):
             job, _ = enqueue("cut", None, 0, 1, True, source, None)
             j = wait_for(job, True)
             return mcp_text(j, j["status"] == "error")
+        if name in ("list_friends", "send_to_friend"):
+            if not FRIENDS:
+                return mcp_text(FRIENDS_OFF_REASON, True)
+            if name == "list_friends":
+                return mcp_text({"me": FRIENDS.summary(), "friends": FRIENDS.friends()})
+            bw, _ = parse_document({k: v for k, v in args.items() if k in ("blocks", "gap_mm")})
+            if round(bw.height / DOTS_PER_MM) > MAX_MM:
+                return mcp_text(f"too long, the limit is {MAX_MM} mm", True)
+            return mcp_text(FRIENDS.send(str(args.get("friend", "")), bw))
         if name in ("print_receipt", "preview_receipt"):
             doc = dict(args)
             doc.pop("wait", None)
@@ -1180,7 +1315,7 @@ def mcp_call(name, args, source):
             j["duplicate"] = dup
             return mcp_text(j, j["status"] == "error")
         return mcp_text(f"unknown tool {name}", True)
-    except (BadRequest, PermissionError) as e:
+    except (BadRequest, PermissionError, FriendError) as e:
         return mcp_text(str(e), True)
 
 
@@ -1281,8 +1416,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, f.read(), "font/ttf", {"Cache-Control": "max-age=86400"})
         if path in ("/api/status", "/api/v1/status"):
             return self.json(200, status())
-        if path.startswith("/api/v1/jobs") and not self.authorized():
+        if path.startswith(("/api/v1/jobs", "/api/v1/friends", "/api/v1/messages")) and not self.authorized():
             return self.deny()
+        if path == "/api/v1/friends":
+            return self.json(200, {**friends_status(), "friends": FRIENDS.friends() if FRIENDS else []})
+        if path == "/api/v1/messages":
+            if not FRIENDS:
+                return self.fail(409, FRIENDS_OFF_REASON)
+            return self.json(200, {"messages": FRIENDS.messages(clamp_int(q.get("limit"), 1, 300, 50))})
+        if path.startswith("/api/v1/messages/") and path.endswith(".png"):
+            png = FRIENDS.message_png(path.rsplit("/", 1)[1][:-4]) if FRIENDS else None
+            return self.reply(200, png, "image/png", {"Cache-Control": "max-age=86400"}) if png else \
+                self.fail(404, "no such message")
         if path == "/api/v1/jobs":
             limit = clamp_int(q.get("limit"), 1, 200, 20)
             with HIST_LOCK:
@@ -1318,20 +1463,11 @@ class Handler(BaseHTTPRequestHandler):
                 sections = test_sheet()
                 mm = round(sum(sec[0].height for sec in sections) / DOTS_PER_MM)
                 return self.run_job("test", sections, mm, 1, True, None, True)
+            if path.startswith(("/api/v1/friends", "/api/v1/messages")):
+                return self.post_friends(path, q)
             if path not in ("/api/print", "/api/v1/print", "/api/v1/preview"):
                 return self.fail(404, "no such endpoint; see /api/v1/guide")
-            body = self.body()
-            if not body:
-                raise BadRequest("empty body: send a JSON document, an image or text")
-            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            if ctype == "application/json":
-                try:
-                    doc = json.loads(body)
-                except ValueError as e:
-                    raise BadRequest(f"body: invalid JSON ({e})")
-                bw, o = parse_document(doc)
-            else:
-                bw, o = raw_to_document(body, ctype, q)
+            bw, o = self.document(q)
             if path == "/api/v1/preview" or truthy(q.get("preview")):
                 return self.reply(200, png_bytes(bw), "image/png", {"Cache-Control": "no-store",
                                                                     "X-Paper-Mm": str(round(bw.height / DOTS_PER_MM))})
@@ -1342,6 +1478,69 @@ class Handler(BaseHTTPRequestHandler):
                                 o["idempotency_key"], o["wait"], o["source"])
         except BadRequest as e:
             return self.fail(400, str(e))
+
+    def document(self, q):
+        """The request body (JSON document, image or text) -> (1-bit image, options)."""
+        body = self.body()
+        if not body:
+            raise BadRequest("empty body: send a JSON document, an image or text")
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype == "application/json":
+            try:
+                doc = json.loads(body)
+            except ValueError as e:
+                raise BadRequest(f"body: invalid JSON ({e})")
+            return parse_document(doc)
+        return raw_to_document(body, ctype, q)
+
+    def read_json(self):
+        try:
+            data = json.loads(self.body() or b"{}")
+        except ValueError as e:
+            raise BadRequest(f"body: invalid JSON ({e})")
+        if not isinstance(data, dict):
+            raise BadRequest("body: expected a JSON object")
+        return data
+
+    def post_friends(self, path, q):
+        if not FRIENDS:
+            self.body()
+            return self.fail(409, FRIENDS_OFF_REASON)
+        parts = path.split("/")  # ['', 'api', 'v1', 'friends'|'messages', <id>, <action>]
+        try:
+            if path == "/api/v1/friends/invite":
+                self.body()
+                return self.json(200, {"ok": True, **FRIENDS.create_invite()})
+            if path == "/api/v1/friends/invite/print":
+                self.body()
+                inv = FRIENDS.create_invite()
+                card = invite_card(inv["code"], inv["expires"], q.get("lang", "en"))
+                try:
+                    job, _ = enqueue("print", [(card, SPEED, b"", b"")], round(card.height / DOTS_PER_MM), 1, True,
+                                     self.source(), None)
+                except PermissionError as e:
+                    return self.fail(429, str(e))
+                j = wait_for(job, True)
+                return self.json(200 if j["status"] == "done" else 502, {"ok": j["status"] == "done", **inv, "job": j})
+            if path == "/api/v1/friends/accept":
+                return self.json(200, {"ok": True, "friend": FRIENDS.accept_invite(self.read_json().get("code", ""))})
+            if path == "/api/v1/friends/name":
+                return self.json(200, {"ok": True, "name": FRIENDS.set_name(self.read_json().get("name", ""))})
+            if len(parts) == 6 and parts[3] == "friends" and parts[5] == "remove":
+                self.body()
+                return self.json(200, {"ok": True, "removed": FRIENDS.remove(unquote(parts[4]))})
+            if len(parts) == 6 and parts[3] == "friends" and parts[5] == "send":
+                bw, _ = self.document(q)
+                if round(bw.height / DOTS_PER_MM) > MAX_MM:
+                    return self.fail(413, f"too long, the limit is {MAX_MM} mm")
+                return self.json(200, {"ok": True, "message": FRIENDS.send(unquote(parts[4]), bw)})
+            if len(parts) == 6 and parts[3] == "messages" and parts[5] == "print":
+                self.body()
+                rec = FRIENDS.print_message(parts[4])
+                return self.json(200 if rec["status"] == "printed" else 502, {"ok": rec["status"] == "printed", "message": rec})
+            return self.fail(404, "no such endpoint; see /api/v1/guide")
+        except FriendError as e:
+            return self.fail(getattr(e, "status", 400), str(e))
 
     def run_job(self, kind, sections, mm, copies, cut, key, wait, source=None):
         try:
@@ -1387,11 +1586,12 @@ def main():
         sys.exit("printgui: tell me where the printer is: --printer 192.168.1.50 (or PRINTER_HOST=...)")
     load_history()
     threading.Thread(target=worker, daemon=True).start()
+    start_friends()
     srv = ThreadingHTTPServer((LISTEN_ADDR, LISTEN_PORT), Handler)
     srv.daemon_threads = True
     print(f"printgui {VERSION} on http://{LISTEN_ADDR}:{LISTEN_PORT}/ -> {PRINTER_HOST}:{PRINTER_PORT} "
           f"({DOTS} dots, {MODE}, speed {SPEED:g} mm/s, qr {'yes' if qr_available() else 'no'}, "
-          f"token {'on' if API_TOKEN else 'off'})", flush=True)
+          f"token {'on' if API_TOKEN else 'off'}, friends {'via ' + RELAY_URL if FRIENDS else 'off'})", flush=True)
     srv.serve_forever()
 
 

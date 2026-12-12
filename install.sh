@@ -3,27 +3,32 @@
 # Run it from the repository folder:
 #
 #   sudo ./install.sh --printer 192.168.1.50 [--port 8077] [--speed 0] [--token SECRET]
+#                     [--relay https://relay.example.com --name "Your name"] [--tz Europe/Berlin]
 #
 # Files: /opt/printgui (code), /etc/printgui/printgui.env (settings, kept on update),
 #        /var/lib/printgui/jobs.jsonl (job history). Service: printgui.service
 set -euo pipefail
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-PRINTER="" PORT="" SPEED="" TOKEN=""
+PRINTER="" PORT="" SPEED="" TOKEN="" RELAY="" NAME="" TZONE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --printer) PRINTER="${2:?}"; shift 2 ;;
     --port)    PORT="${2:?}"; shift 2 ;;
     --speed)   SPEED="${2:?}"; shift 2 ;;
     --token)   TOKEN="${2:?}"; shift 2 ;;
+    --relay)   RELAY="${2:?}"; shift 2 ;;
+    --name)    NAME="${2:?}"; shift 2 ;;
+    --tz)      TZONE="${2:?}"; shift 2 ;;
     -h|--help) usage 0 ;;
     *) echo "unknown option: $1"; usage 1 ;;
   esac
 done
 
 [ "$(id -u)" -eq 0 ] || exec sudo "$0" ${PRINTER:+--printer "$PRINTER"} ${PORT:+--port "$PORT"} \
-  ${SPEED:+--speed "$SPEED"} ${TOKEN:+--token "$TOKEN"}
+  ${SPEED:+--speed "$SPEED"} ${TOKEN:+--token "$TOKEN"} ${RELAY:+--relay "$RELAY"} ${NAME:+--name "$NAME"} \
+  ${TZONE:+--tz "$TZONE"}
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST=/opt/printgui
@@ -38,6 +43,7 @@ PY=/usr/bin/python3
 need=()
 "$PY" -s -c 'import PIL, sys; sys.exit(int(PIL.__version__.split(".")[0]) < 8)' 2>/dev/null || need+=(python3-pil)
 "$PY" -s -c 'import qrcode' 2>/dev/null || need+=(python3-qrcode)
+"$PY" -s -c 'import cryptography' 2>/dev/null || need+=(python3-cryptography)
 [ -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ] || need+=(fonts-dejavu-core)
 if [ ${#need[@]} -gt 0 ]; then
   if command -v apt-get >/dev/null; then
@@ -72,6 +78,9 @@ setvar() {  # setvar KEY VALUE: replace or append KEY=VALUE in the env file
 [ -n "$PORT" ]    && setvar LISTEN_PORT "$PORT"
 [ -n "$SPEED" ]   && setvar PRINT_SPEED "$SPEED"
 [ -n "$TOKEN" ]   && setvar API_TOKEN "$TOKEN"
+[ -n "$RELAY" ]   && setvar RELAY_URL "$RELAY"
+[ -n "$NAME" ]    && setvar FRIEND_NAME "$NAME"
+[ -n "$TZONE" ]   && setvar TZ "$TZONE"
 chmod 640 "$ENVF"   # may hold the API token
 # shellcheck disable=SC1090
 . "$ENVF"

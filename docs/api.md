@@ -16,6 +16,7 @@ Base URL: `http://<server>:8077`. The same information, shorter and written for 
 | `GET /api/v1/openapi.json` | OpenAPI 3.1 spec. |
 | `GET /api/v1/guide`, `/llms.txt` | Short guide for agents (Markdown). |
 | `POST /mcp` | MCP server, Streamable HTTP. |
+| `GET /api/v1/friends`, `POST /api/v1/friends/{name or id}/send`, `GET /api/v1/messages` | Friends: print on a friend's printer. See [friends.md](friends.md). |
 
 Every print, cut and test job goes through one queue, so callers never interleave.
 
@@ -146,6 +147,8 @@ Endpoint: `POST /mcp`, Streamable HTTP, stateless, JSON responses. Protocol vers
 | `printer_status` | — | Status JSON |
 | `cut_paper` | — | The job |
 | `list_jobs` | `limit` | Recent jobs |
+| `list_friends` | — | Your friends (friends turned on) |
+| `send_to_friend` | `friend` (name or id), `blocks`, `gap_mm` | The message: sent to the friend's relay |
 
 A bad argument comes back as a tool result with `isError: true` and the same message the HTTP API gives. That way the model can fix the call and try again.
 

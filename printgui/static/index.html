@@ -210,6 +210,44 @@ textarea:focus { border-color: var(--ink); outline: none; }
   font-size: 22px; font-weight: 600; background: var(--paper);
 }
 
+/* ---------- friends drawer ---------- */
+.send {
+  border: 1.5px solid var(--red); border-radius: 9px; background: var(--paper); color: var(--red); cursor: pointer;
+  font-size: 16px; font-weight: 600; padding: 10px 18px;
+}
+.send:hover:not(:disabled) { background: #FFF2F3; }
+.send:disabled { opacity: .38; cursor: default; }
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff;
+  font-size: 12px; line-height: 18px; text-align: center; margin-left: 4px; text-decoration: none; }
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); z-index: 40; overflow-y: auto;
+  background: var(--paper); border-left: 1px solid var(--rule); box-shadow: -18px 0 40px -24px rgba(0,0,0,.35);
+  padding: 18px 24px 40px;
+}
+.drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.drawer-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.drawer section { border-top: 1px solid var(--rule); padding: 14px 0 16px; }
+.drawer h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.drawer p { margin: 0 0 10px; font-size: 14px; color: var(--graphite); }
+.drawer .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.drawer input[type=text], .drawer textarea {
+  width: 100%; border: 1px solid var(--rule); border-radius: 7px; padding: 8px 10px; font-size: 15px; background: var(--paper);
+}
+.drawer textarea { min-height: 70px; margin: 0 0 8px; font-size: 12.5px; line-height: 1.35; word-break: break-all; }
+.drawer input:focus, .drawer textarea:focus { border-color: var(--ink); outline: none; }
+.relay-state { font-size: 13px; color: var(--graphite); margin-top: 8px; display: flex; gap: 8px; align-items: center; }
+.friend, .msgrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #ECEDEA; }
+.friend .who, .msgrow .who { flex: 1; min-width: 0; }
+.friend .who b, .msgrow .who b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend .who span, .msgrow .who span { font-size: 13px; color: var(--graphite); }
+.msgrow img { width: 54px; max-height: 70px; object-fit: cover; object-position: top; border: 1px solid var(--rule); background: #fff; }
+.msgrow .dir { width: 18px; text-align: center; color: var(--graphite); }
+.btn.small { padding: 5px 10px; font-size: 13.5px; }
+.btn.accent { border-color: var(--red); color: var(--red); }
+.drawer.sending .friend .btn.accent { background: var(--red); color: #fff; }
+.note { font-size: 13px; color: var(--graphite); }
+.note.ok { color: var(--ok); } .note.err { color: var(--red); }
+
 @media (max-width: 960px) {
   .bar { padding: 14px 18px 0; flex-wrap: wrap; }
   .layout { grid-template-columns: 1fr; gap: 28px; padding: 18px 18px 150px; }
@@ -248,6 +286,7 @@ textarea:focus { border-color: var(--ink); outline: none; }
     <button class="linkbtn" id="recheck" type="button" data-i18n="check">Check</button>
     <button class="linkbtn" id="testStrip" type="button" data-i18n="testStrip">Test strip</button>
     <button class="linkbtn" id="cutNow" type="button" data-i18n="cutPaper">Cut paper</button>
+    <button class="linkbtn" id="friendsBtn" type="button" hidden><span data-i18n="friends">Friends</span><span class="badge" id="friendsBadge" hidden></span></button>
     <a class="linkbtn" href="/api/v1/guide" target="_blank" rel="noopener">API</a>
     <button class="linkbtn" id="lang" type="button">Русский</button>
   </div>
@@ -275,6 +314,7 @@ textarea:focus { border-color: var(--ink); outline: none; }
       <div class="readout" id="readout"><b>0</b> mm of paper</div>
       <label class="copies"><span data-i18n="copies">Copies</span> <input type="number" id="copies" min="1" max="20" value="1" inputmode="numeric"></label>
       <label class="check"><input type="checkbox" id="cut"> <span data-i18n="cut">Cut</span></label>
+      <button class="send" id="sendBtn" type="button" hidden disabled data-i18n="sendTo">Send…</button>
       <button class="print" id="printBtn" type="button" disabled data-i18n="print">Print</button>
       <p class="msg" id="msg" role="status" aria-live="polite"></p>
     </div>
@@ -292,6 +332,12 @@ textarea:focus { border-color: var(--ink); outline: none; }
     </div>
   </aside>
 </main>
+
+<aside class="drawer" id="drawer" hidden aria-labelledby="drawerTitle">
+  <div class="drawer-head"><h2 id="drawerTitle" data-i18n="friends">Friends</h2>
+    <button class="icon" id="drawerClose" type="button" aria-label="Close">×</button></div>
+  <div id="drawerBody"></div>
+</aside>
 
 <div class="dropveil" id="dropveil" hidden><div data-i18n="dropVeil">Drop it to add it to the receipt</div></div>
 
@@ -344,6 +390,22 @@ const I18N = {
     serverNoAnswer: 'The print server does not answer. Is the printgui service running?',
     cutting: 'Cutting…', cutDone: 'Paper cut.', testPrinting: 'Printing the test strip…', testDone: 'Test strip printed: {mm} mm.',
     tokenPrompt: 'This print server needs an API token:',
+    friends: 'Friends', sendTo: 'Send…', close: 'Close',
+    friendsOff: 'Sending to friends is off on this print server.',
+    you: 'You', yourName: 'Your name, as friends see it', relayOk: 'Connected to the relay', relayBad: 'Relay not reachable',
+    relayWait: 'Connecting to the relay…',
+    inviteTitle: 'Invite a friend', inviteHelp: 'An invitation works once, for 7 days. Give it only to the person you want to print for you.',
+    inviteMake: 'Create invitation', invitePrint: 'Print invitation card', copy: 'Copy', copied: 'Copied.',
+    addTitle: 'Add a friend', addHelp: 'Paste the invitation code your friend gave you.', addPlaceholder: 'pg1:…', connect: 'Connect',
+    connected: 'Request sent to {name}. Their printer will confirm.',
+    listTitle: 'Your friends', noFriends: 'No friends yet. Invite someone or paste their invitation.',
+    waiting: 'waiting for confirmation', since: 'since {date}', send: 'Send', sendReceipt: 'Send this receipt',
+    removeAsk: 'Remove {name} from your friends? Their messages will not print any more.', removeFriend: 'Remove',
+    sending: 'Sending to {name}…', sent: 'Sent to {name}: {mm} mm.', nothingToSend: 'Compose a receipt first, then send it.',
+    msgsTitle: 'Messages', noMsgs: 'No messages yet.', printAgain: 'Print again', printNow: 'Print now',
+    st_sent: 'delivered to the relay', st_printed: 'printed', st_printing: 'printing…', st_error: 'printer error',
+    st_held_quiet: 'waiting: quiet hours', st_held_limit: 'waiting: daily paper limit for this friend',
+    st_held_long: 'waiting: longer than the limit',
   },
   ru: {
     title: 'Термопринтер', check: 'Проверить', testStrip: 'Тестовая полоска', cutPaper: 'Отрезать ленту',
@@ -368,6 +430,22 @@ const I18N = {
     serverNoAnswer: 'Сервер печати не отвечает. Проверь, что служба printgui запущена.',
     cutting: 'Отрезаю…', cutDone: 'Лента отрезана.', testPrinting: 'Печатаю тестовую полоску…', testDone: 'Тестовая полоска напечатана: {mm} мм.',
     tokenPrompt: 'Серверу печати нужен API-токен:',
+    friends: 'Друзья', sendTo: 'Отправить…', close: 'Закрыть',
+    friendsOff: 'Отправка друзьям на этом сервере печати выключена.',
+    you: 'Ты', yourName: 'Твоё имя, как его видят друзья', relayOk: 'Связь с релеем есть', relayBad: 'Релей недоступен',
+    relayWait: 'Подключаюсь к релею…',
+    inviteTitle: 'Пригласить друга', inviteHelp: 'Приглашение работает один раз и 7 дней. Давай его только тому, кто будет тебе печатать.',
+    inviteMake: 'Создать приглашение', invitePrint: 'Напечатать карточку-приглашение', copy: 'Копировать', copied: 'Скопировано.',
+    addTitle: 'Добавить друга', addHelp: 'Вставь код приглашения, который дал друг.', addPlaceholder: 'pg1:…', connect: 'Подключить',
+    connected: 'Запрос ушёл к {name}. Его принтер подтвердит.',
+    listTitle: 'Твои друзья', noFriends: 'Друзей пока нет. Пригласи кого-нибудь или вставь его приглашение.',
+    waiting: 'ждёт подтверждения', since: 'с {date}', send: 'Отправить', sendReceipt: 'Отправить этот чек',
+    removeAsk: 'Убрать {name} из друзей? Его сообщения больше не будут печататься.', removeFriend: 'Убрать',
+    sending: 'Отправляю {name}…', sent: 'Отправлено {name}: {mm} мм.', nothingToSend: 'Сначала собери чек, потом отправляй.',
+    msgsTitle: 'Сообщения', noMsgs: 'Сообщений пока нет.', printAgain: 'Напечатать ещё раз', printNow: 'Напечатать сейчас',
+    st_sent: 'доставлено на релей', st_printed: 'напечатано', st_printing: 'печатается…', st_error: 'ошибка принтера',
+    st_held_quiet: 'ждёт: тихие часы', st_held_limit: 'ждёт: дневной лимит бумаги для этого друга',
+    st_held_long: 'ждёт: длиннее лимита',
   },
 };
 let lang = (() => {
@@ -419,7 +497,8 @@ const ui = {
   copies: $('#copies'), cut: $('#cut'), print: $('#printBtn'), msg: $('#msg'),
   sheet: $('#sheet'), empty: $('#empty'), paper: $('#paper'), ruler: $('#ruler'), feedInner: $('#feedInner'),
   led: $('#led'), slotLed: $('#slotLed'), stText: $('#stText'), addr: $('#addr'), recheck: $('#recheck'),
-  veil: $('#dropveil'), lang: $('#lang'),
+  veil: $('#dropveil'), lang: $('#lang'), friendsBtn: $('#friendsBtn'), badge: $('#friendsBadge'),
+  send: $('#sendBtn'), drawer: $('#drawer'), drawerBody: $('#drawerBody'),
 };
 
 /* ================================================================ image pipeline */
@@ -802,6 +881,7 @@ function render() {
   ui.readout.innerHTML = `<b>${total}</b> ${tr('mmPaper')}${H && copies > 1 ? ` × ${copies}` : ''}` + (over ? tr('tooLong', { max: state.maxMm }) : '');
   ui.readout.classList.toggle('over', over);
   ui.print.disabled = !H || over || state.busy;
+  ui.send.disabled = !H || over || state.busy;
   if (!H) { ui.ruler.innerHTML = ''; return; }
   ui.sheet.width = W; ui.sheet.height = H;
   const ctx = ui.sheet.getContext('2d');
@@ -853,6 +933,7 @@ async function refreshStatus() {
     if (j.dots !== state.W) { state.W = j.dots; state.blocks.forEach((b) => { b.viewKey = null; b.base = null; }); }
     state.dpm = j.dots_per_mm; state.maxMm = j.max_mm;
     if (j.fonts.join() !== state.fonts.join()) { state.fonts = j.fonts; loadFonts(); }
+    friendsSummary(j.friends);
     if (state.busy || j.busy) setLed('busy', 'printing');
     else if (j.online) setLed('on', 'ready');
     else setLed('off', 'noAnswer');
@@ -911,6 +992,173 @@ async function doPrint() {
   ui.print.textContent = tr('print');
 }
 
+/* ================================================================ friends */
+const fr = { on: false, me: null, list: [], msgs: [], thumbs: {}, mode: '', invite: null, note: {} };
+
+function friendsSummary(sum) {
+  fr.on = !!(sum && sum.enabled);
+  fr.me = sum || null;
+  ui.friendsBtn.hidden = !fr.on;
+  ui.send.hidden = !fr.on;
+  ui.badge.hidden = !(fr.on && sum.held);
+  ui.badge.textContent = fr.on ? sum.held : '';
+}
+
+async function apiJSON(url, opts) {
+  const r = await apiFetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || tr('serverSaid', { status: r.status }));
+  return j;
+}
+
+async function loadFriends() {
+  try {
+    const [f, m] = await Promise.all([apiJSON('/api/v1/friends'), apiJSON('/api/v1/messages?limit=30').catch(() => ({ messages: [] }))]);
+    fr.me = f; fr.list = f.friends || []; fr.msgs = m.messages || [];
+    friendsSummary(f);
+  } catch (e) { fr.error = e.message; }
+  if (!ui.drawer.hidden) renderDrawer();
+}
+
+function openDrawer(mode = '') {
+  fr.mode = mode;
+  ui.drawer.hidden = false;
+  ui.drawer.classList.toggle('sending', mode === 'send');
+  renderDrawer();
+  loadFriends();
+}
+function closeDrawer() { ui.drawer.hidden = true; fr.mode = ''; }
+
+const when = (t) => new Date(t * 1000).toLocaleString(lang, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const day = (t) => new Date(t * 1000).toLocaleDateString(lang);
+
+function note(key) {
+  const n = fr.note[key];
+  return n ? el('p', { class: 'note ' + (n.kind || '') }, n.text) : null;
+}
+function setNote(key, text, kind = '') { fr.note[key] = text ? { text, kind } : null; renderDrawer(); }
+
+async function thumb(m, img) {
+  if (!fr.thumbs[m.id]) {
+    try {
+      const r = await apiFetch(`/api/v1/messages/${m.id}.png`);
+      if (r.ok) fr.thumbs[m.id] = URL.createObjectURL(await r.blob());
+    } catch { /* no picture */ }
+  }
+  if (fr.thumbs[m.id]) img.src = fr.thumbs[m.id];
+}
+
+async function sendTo(f) {
+  await document.fonts.ready;
+  if (raf) { cancelAnimationFrame(raf); render(); }
+  if (ui.sheet.hidden) return setNote('list', tr('nothingToSend'), 'err');
+  const blob = await new Promise((res) => ui.sheet.toBlob(res, 'image/png'));
+  setNote('list', tr('sending', { name: f.name }));
+  try {
+    const j = await apiJSON(`/api/v1/friends/${encodeURIComponent(f.id)}/send`, {
+      method: 'POST', headers: { 'Content-Type': 'image/png' }, body: blob });
+    setNote('list', tr('sent', { name: f.name, mm: j.message.mm }), 'ok');
+    say(tr('sent', { name: f.name, mm: j.message.mm }), 'ok');
+    loadFriends();
+  } catch (e) { setNote('list', e.message, 'err'); }
+}
+
+function renderDrawer() {
+  const body = ui.drawerBody;
+  body.replaceChildren();
+  if (!fr.on) { body.append(el('p', {}, tr('friendsOff')), el('p', {}, fr.me?.reason || '')); return; }
+  const me = fr.me || {};
+
+  // you
+  const name = el('input', { type: 'text', value: me.name || '', 'aria-label': tr('yourName'), maxlength: 40 });
+  name.addEventListener('change', async () => {
+    try { await apiJSON('/api/v1/friends/name', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name.value }) }); loadFriends(); } catch (e) { setNote('you', e.message, 'err'); }
+  });
+  const relay = me.relay_ok === true ? ['on', tr('relayOk')] : me.relay_ok === false ? ['off', tr('relayBad')] : ['busy', tr('relayWait')];
+  body.append(el('section', {}, el('h3', {}, tr('yourName')), name,
+    el('div', { class: 'relay-state', title: me.relay_error || me.relay || '' }, el('i', { class: 'led ' + relay[0] }), relay[1]),
+    note('you')));
+
+  // friends list (first when sending)
+  const list = el('section', {}, el('h3', {}, tr('listTitle')));
+  if (!fr.list.length) list.append(el('p', {}, tr('noFriends')));
+  for (const f of fr.list) {
+    const sendBtn = el('button', { class: 'btn small accent', type: 'button', disabled: !f.confirmed || ui.sheet.hidden,
+      title: tr('sendReceipt'), onclick: () => sendTo(f) }, tr('send'));
+    const del = el('button', { class: 'icon del', type: 'button', 'aria-label': tr('removeFriend'), title: tr('removeFriend'),
+      onclick: async () => {
+        if (!confirm(tr('removeAsk', { name: f.name }))) return;
+        try { await apiJSON(`/api/v1/friends/${encodeURIComponent(f.id)}/remove`, { method: 'POST' }); loadFriends(); }
+        catch (e) { setNote('list', e.message, 'err'); }
+      } }, '×');
+    list.append(el('div', { class: 'friend' },
+      el('div', { class: 'who' }, el('b', {}, f.name), el('span', {}, f.confirmed ? tr('since', { date: day(f.since) }) : tr('waiting'))),
+      sendBtn, del));
+  }
+  const n = note('list'); if (n) list.append(n);
+
+  // invite
+  const inv = el('section', {}, el('h3', {}, tr('inviteTitle')), el('p', {}, tr('inviteHelp')));
+  if (fr.invite) {
+    const code = el('textarea', { readonly: true, 'aria-label': tr('inviteTitle') }); code.value = fr.invite;
+    inv.append(code, el('div', { class: 'row' },
+      el('button', { class: 'btn small', type: 'button', onclick: async () => {
+        try { await navigator.clipboard.writeText(fr.invite); } catch { code.select(); document.execCommand('copy'); }
+        setNote('invite', tr('copied'), 'ok');
+      } }, tr('copy'))));
+  }
+  inv.append(el('div', { class: 'row' },
+    el('button', { class: 'btn small', type: 'button', onclick: async () => {
+      try { fr.invite = (await apiJSON('/api/v1/friends/invite', { method: 'POST' })).code; setNote('invite', ''); }
+      catch (e) { setNote('invite', e.message, 'err'); }
+    } }, tr('inviteMake')),
+    el('button', { class: 'btn small', type: 'button', onclick: async () => {
+      setNote('invite', tr('printingNow'));
+      try { const j = await apiJSON(`/api/v1/friends/invite/print?lang=${lang}`, { method: 'POST' }); fr.invite = j.code; setNote('invite', tr('printed', { mm: j.job.mm, copies: '', s: num(j.job.seconds) }), 'ok'); }
+      catch (e) { setNote('invite', e.message, 'err'); }
+    } }, tr('invitePrint'))));
+  const ni = note('invite'); if (ni) inv.append(ni);
+
+  // add
+  const codeIn = el('textarea', { placeholder: tr('addPlaceholder'), 'aria-label': tr('addTitle') });
+  const add = el('section', {}, el('h3', {}, tr('addTitle')), el('p', {}, tr('addHelp')), codeIn,
+    el('button', { class: 'btn small', type: 'button', onclick: async () => {
+      try {
+        const j = await apiJSON('/api/v1/friends/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: codeIn.value }) });
+        setNote('add', tr('connected', { name: j.friend.name }), 'ok'); loadFriends();
+        setTimeout(loadFriends, 3000);
+      } catch (e) { setNote('add', e.message, 'err'); }
+    } }, tr('connect')));
+  const na = note('add'); if (na) add.append(na);
+
+  // messages
+  const msgs = el('section', {}, el('h3', {}, tr('msgsTitle')));
+  if (!fr.msgs.length) msgs.append(el('p', {}, tr('noMsgs')));
+  for (const m of fr.msgs) {
+    const img = el('img', { alt: '' });
+    thumb(m, img);
+    const st = tr('st_' + m.status);
+    const act = m.dir === 'in' ? el('button', { class: 'btn small', type: 'button', onclick: async () => {
+      try { await apiJSON(`/api/v1/messages/${m.id}/print`, { method: 'POST' }); loadFriends(); }
+      catch (e) { setNote('msgs', e.message, 'err'); }
+    } }, m.status === 'printed' ? tr('printAgain') : tr('printNow')) : null;
+    msgs.append(el('div', { class: 'msgrow' }, el('span', { class: 'dir', 'aria-hidden': 'true' }, m.dir === 'in' ? '↘' : '↗'),
+      img, el('div', { class: 'who' }, el('b', {}, m.name), el('span', {}, `${when(m.time)} · ${m.mm} ${tr('mm')} · ${st}`)), act));
+  }
+  const nm = note('msgs'); if (nm) msgs.append(nm);
+
+  if (fr.mode === 'send') body.append(list, msgs, inv, add);
+  else body.append(list, inv, add, msgs);
+}
+
+ui.friendsBtn.addEventListener('click', () => (ui.drawer.hidden ? openDrawer() : closeDrawer()));
+ui.send.addEventListener('click', () => openDrawer('send'));
+$('#drawerClose').addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.drawer.hidden) closeDrawer(); });
+setInterval(() => { if (!ui.drawer.hidden && !document.hidden) loadFriends(); }, 10000);
+
 /* ================================================================ input: files, paste, drop */
 ui.file.addEventListener('change', () => { [...ui.file.files].forEach(addImageFile); ui.file.value = ''; });
 ui.addText.addEventListener('click', () => addTextBlock());
@@ -924,6 +1172,7 @@ ui.lang.addEventListener('click', () => {
   try { localStorage.setItem('printgui.lang', lang); } catch { /* private mode */ }
   applyStatic();
   state.blocks.forEach(rebuild);
+  if (!ui.drawer.hidden) renderDrawer();
   schedule();
 });
 ui.copies.addEventListener('input', schedule);
