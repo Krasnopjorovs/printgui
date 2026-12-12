@@ -14,6 +14,8 @@ Pairing (both sides agree). A creates an invitation code: relay, address, encryp
 and a one-time secret, valid 7 days. B pastes the code: B adds A and sends A a sealed "hello"
 carrying the secret. A accepts a hello only for a valid, unused invitation, adds B and answers
 "welcome". Anything from an address that is not a friend is dropped without a trace.
+The invitation also comes as a link to A's relay (https://relay/#pg1:...): opened on a phone it
+starts the relay's phone page, which joins as a friend without a printer ("device": "phone").
 
 Receiving. A message from a friend prints at once with a small header (who, when), unless it
 is quiet time (held until the quiet hours end), the friend's paper for the last 24 h is used
@@ -28,7 +30,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -208,7 +210,7 @@ class Friends:
     # ------------------------------------------------------------ friends and invitations
     def public_friend(self, addr, f):
         return {"id": addr, "name": f["name"], "since": f["since"], "confirmed": f.get("confirmed", False),
-                "relay": f["relay"], "last": f.get("last")}
+                "relay": f["relay"], "last": f.get("last"), "device": f.get("device", "printer")}
 
     def friends(self):
         with self.lock:
@@ -243,14 +245,16 @@ class Friends:
             self.data["invites"][sha256hex(secret)] = {"expires": expires, "created": int(now)}
             self._save()
         body = {"r": self.relay, "a": self.address, "b": b64u(self.box), "n": self.name, "s": b64u(secret), "e": expires}
-        return {"code": INVITE_PREFIX + b64u(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()),
-                "expires": expires}
+        code = INVITE_PREFIX + b64u(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode())
+        return {"code": code, "link": f"{self.relay}/#{code}", "expires": expires}
 
     @staticmethod
     def parse_invite(code):
-        code = "".join(str(code).split())
-        if not code.startswith(INVITE_PREFIX):
-            raise FriendError("this is not a printgui invitation code (it starts with pg1:)")
+        code = unquote("".join(str(code).split()))
+        at = code.find(INVITE_PREFIX)
+        if at < 0:
+            raise FriendError("this is not a printgui invitation (the code starts with pg1:)")
+        code = code[at:]
         try:
             inv = json.loads(unb64u(code[len(INVITE_PREFIX):]))
             pub_of(inv["a"])
@@ -269,7 +273,8 @@ class Friends:
             raise FriendError("this invitation has expired: ask your friend for a new one")
         name = " ".join(inv["n"].split())[:40] or "friend"
         self._post(inv["a"], unb64u(inv["b"]), inv["r"],
-                   {"type": "hello", "invite": inv["s"], "name": self.name, "relay": self.relay, "sent": int(time.time())})
+                   {"type": "hello", "invite": inv["s"], "name": self.name, "relay": self.relay, "device": "printer",
+                    "sent": int(time.time())})
         with self.lock:
             f = {"name": name, "box": inv["b"], "relay": inv["r"], "since": int(time.time()), "confirmed": False}
             self.data["friends"][inv["a"]] = f
@@ -367,10 +372,13 @@ class Friends:
         threading.Thread(target=self._run, name="friends-mailman", daemon=True).start()
 
     def _run(self):
-        backoff = 1
+        backoff, wait = 1, 0   # the first call returns at once, so the relay status is known right away
         while True:
             try:
-                got = self._call(self.relay, "GET", f"/v1/inbox?wait={self.poll_wait}", timeout=self.poll_wait + 20)
+                # the nonce keeps two polls in the same second from looking like a replayed request
+                got = self._call(self.relay, "GET", f"/v1/inbox?wait={wait}&n={os.urandom(4).hex()}",
+                                 timeout=wait + 20)
+                wait = self.poll_wait
                 self.relay_ok, self.relay_error, backoff = True, None, 1
                 ids = []
                 for m in got.get("messages", []):
@@ -414,6 +422,7 @@ class Friends:
             if kind == "welcome":
                 f["confirmed"] = True
                 f["name"] = " ".join(str(payload.get("name", f["name"])).split())[:40] or f["name"]
+                f["device"] = "phone" if payload.get("device") == "phone" else "printer"
             self._save()
             name = f["name"]
         if kind == "welcome":
@@ -422,13 +431,23 @@ class Friends:
                 self._connect_card(name)
         elif kind == "message":
             self._on_message(sender, name, env["id"], payload)
-        elif kind == "printed":
-            self._update(payload.get("ref", ""), status="printed")
+        elif kind in ("printed", "seen"):   # "seen": a phone friend has looked at it
+            self._receipt(sender, str(payload.get("ref", "")), kind)
         elif kind == "bye":
             with self.lock:
                 self.data["friends"].pop(sender, None)
                 self._save()
             self.log(f"friends: {name} removed you")
+
+    def _receipt(self, sender, ref, status):
+        """A friend reports on a message we sent them; only ever touches our own outgoing messages to them."""
+        with self.lock:
+            for m in self.data["messages"]:
+                if m["id"] == ref and m["dir"] == "out" and m["friend"] == sender:
+                    if not (status == "seen" and m["status"] == "printed"):
+                        m["status"] = status
+                        self._save()
+                    return
 
     def _on_hello(self, sender, env, payload):
         secret = unb64u(payload.get("invite", ""))
@@ -442,10 +461,12 @@ class Friends:
                 return
             inv["used"] = sender
             name = " ".join(str(payload.get("name", "")).split())[:40] or "friend"
-            self.data["friends"][sender] = {"name": name, "box": env["box"], "relay": relay,
-                                            "since": int(time.time()), "confirmed": True}
+            self.data["friends"][sender] = {"name": name, "box": env["box"], "relay": relay, "since": int(time.time()),
+                                            "confirmed": True,
+                                            "device": "phone" if payload.get("device") == "phone" else "printer"}
             self._save()
-        self._post(sender, unb64u(env["box"]), relay, {"type": "welcome", "name": self.name, "sent": int(time.time())})
+        self._post(sender, unb64u(env["box"]), relay,
+                   {"type": "welcome", "name": self.name, "device": "printer", "sent": int(time.time())})
         self.log(f"friends: {name} accepted the invitation")
         if self.print_connect:
             self._connect_card(name)

@@ -10,6 +10,7 @@ printgui is a small server for ESC/POS receipt printers (80 mm or 58 mm) that si
 - **An HTTP API.** Build a receipt from blocks: headings, text, tables, images, QR codes, lines. There is an OpenAPI 3.1 spec and a short guide written for agents.
 - **An MCP server.** AI agents (Claude or any other MCP client) can preview and print receipts.
 - **Friends.** Send a receipt to a friend's printer and it comes out there with your name on it. Messages are end-to-end encrypted through a small relay, and printers print only for friends. See [docs/friends.md](docs/friends.md).
+- **From a phone.** Someone without a printer opens your invitation link on their phone and sends you photos and text from there. Your replies show up on their phone.
 - **One print queue for everyone.** It keeps a job history and makes repeated requests safe with idempotency keys. A paper limit per hour stops a runaway script from emptying the roll.
 
 The whole thing is one Python file and one HTML file. It needs only Pillow and qrcode, plus cryptography for friends.
@@ -87,7 +88,7 @@ Run a relay on any public server (`sudo ./relay/install-relay.sh --domain relay.
 sudo ./install.sh --relay https://relay.example.com --name "Anna" --tz Europe/Berlin
 ```
 
-In the web page, **Friends** → **Create invitation** gives you a code (or a printed QR card) for one person. Your friend pastes it under **Add a friend**. After that, compose a receipt and press **Send…**.
+In the web page, **Friends** → **Create invitation** gives you a link (or a printed QR card) for one person. A friend with printgui pastes it under **Add a friend**. A friend with only a phone opens the link, or scans the QR, and writes to you from the phone page. After that, compose a receipt and press **Send…**.
 At night, messages wait until morning, and every friend has a daily paper limit. How it works, the settings and the protocol are in [docs/friends.md](docs/friends.md).
 
 ## Use it from an AI agent
@@ -140,8 +141,8 @@ pip install pillow qrcode cryptography pytest openapi-spec-validator opencv-pyth
 pytest -q
 ```
 
-The tests run printgui against fake printers, including one that sends status bytes and reads slowly, and one with the "lazy network board" quirk. They decode the ESC/POS stream back into an image and compare it with the preview. For friends, the tests start a relay and several printgui servers and check four things: friends exchange messages, strangers and reused invitations are ignored, the quiet hours and paper limits hold messages back, and the relay never sees plain text.
+The tests run printgui against fake printers, including one that sends status bytes and reads slowly, and one with the "lazy network board" quirk. They decode the ESC/POS stream back into an image and compare it with the preview. For friends, the tests start a relay and several printgui servers and check four things: friends exchange messages, strangers and reused invitations are ignored, the quiet hours and paper limits hold messages back, and the relay never sees plain text. The phone page's protocol code runs in Node against the same relay and printgui (the tests skip it when Node.js is missing).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The phone page bundles the @noble crypto libraries (MIT, Paul Miller) and IBM Plex Sans (SIL Open Font License, `relay/static/OFL-IBM-Plex-Sans.txt`).

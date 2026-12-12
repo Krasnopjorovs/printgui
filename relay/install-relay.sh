@@ -36,6 +36,7 @@ fi
 echo "== installing relay to $DEST"
 mkdir -p "$DEST"
 install -m 0644 "$SRC/relay.py" "$DEST/relay.py"
+rm -rf "$DEST/static" && cp -r "$SRC/static" "$DEST/static" && chmod -R a+rX "$DEST/static"   # the phone page
 "$PY" -m py_compile "$DEST/relay.py" && rm -rf "$DEST/__pycache__"
 
 cat > "$UNIT" <<UNIT
@@ -101,3 +102,4 @@ else
 fi
 echo
 echo "   On every printgui:  sudo ./install.sh --relay https://$DOMAIN --name 'Your name'"
+echo "   Phones join from an invitation link (https://$DOMAIN/#pg1:...) and need nothing installed."

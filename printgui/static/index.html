@@ -394,17 +394,18 @@ const I18N = {
     friendsOff: 'Sending to friends is off on this print server.',
     you: 'You', yourName: 'Your name, as friends see it', relayOk: 'Connected to the relay', relayBad: 'Relay not reachable',
     relayWait: 'Connecting to the relay…',
-    inviteTitle: 'Invite a friend', inviteHelp: 'An invitation works once, for 7 days. Give it only to the person you want to print for you.',
+    inviteTitle: 'Invite a friend', inviteHelp: 'An invitation works once, for 7 days. Give it only to the person you want to print for you. Opened on a phone, the link lets them write to you right from the phone; with a printer of their own they paste it into printgui.',
     inviteMake: 'Create invitation', invitePrint: 'Print invitation card', copy: 'Copy', copied: 'Copied.',
-    addTitle: 'Add a friend', addHelp: 'Paste the invitation code your friend gave you.', addPlaceholder: 'pg1:…', connect: 'Connect',
+    addTitle: 'Add a friend', addHelp: 'Paste the invitation link your friend gave you.', addPlaceholder: 'https://…/#pg1:…', connect: 'Connect',
     connected: 'Request sent to {name}. Their printer will confirm.',
     listTitle: 'Your friends', noFriends: 'No friends yet. Invite someone or paste their invitation.',
     waiting: 'waiting for confirmation', since: 'since {date}', send: 'Send', sendReceipt: 'Send this receipt',
+    phone: 'phone', sinceOn: '{device}, since {date}',
     removeAsk: 'Remove {name} from your friends? Their messages will not print any more.', removeFriend: 'Remove',
     sending: 'Sending to {name}…', sent: 'Sent to {name}: {mm} mm.', nothingToSend: 'Compose a receipt first, then send it.',
     msgsTitle: 'Messages', noMsgs: 'No messages yet.', printAgain: 'Print again', printNow: 'Print now',
     st_sent: 'delivered to the relay', st_printed: 'printed', st_printing: 'printing…', st_error: 'printer error',
-    st_held_quiet: 'waiting: quiet hours', st_held_limit: 'waiting: daily paper limit for this friend',
+    st_seen: 'seen on the phone', st_held_quiet: 'waiting: quiet hours', st_held_limit: 'waiting: daily paper limit for this friend',
     st_held_long: 'waiting: longer than the limit',
   },
   ru: {
@@ -434,17 +435,18 @@ const I18N = {
     friendsOff: 'Отправка друзьям на этом сервере печати выключена.',
     you: 'Ты', yourName: 'Твоё имя, как его видят друзья', relayOk: 'Связь с релеем есть', relayBad: 'Релей недоступен',
     relayWait: 'Подключаюсь к релею…',
-    inviteTitle: 'Пригласить друга', inviteHelp: 'Приглашение работает один раз и 7 дней. Давай его только тому, кто будет тебе печатать.',
+    inviteTitle: 'Пригласить друга', inviteHelp: 'Приглашение работает один раз и 7 дней. Давай его только тому, кто будет тебе печатать. Если открыть ссылку на телефоне, можно писать тебе прямо с телефона; у кого свой принтер, вставляет её в printgui.',
     inviteMake: 'Создать приглашение', invitePrint: 'Напечатать карточку-приглашение', copy: 'Копировать', copied: 'Скопировано.',
-    addTitle: 'Добавить друга', addHelp: 'Вставь код приглашения, который дал друг.', addPlaceholder: 'pg1:…', connect: 'Подключить',
+    addTitle: 'Добавить друга', addHelp: 'Вставь ссылку-приглашение, которую дал друг.', addPlaceholder: 'https://…/#pg1:…', connect: 'Подключить',
     connected: 'Запрос ушёл к {name}. Его принтер подтвердит.',
     listTitle: 'Твои друзья', noFriends: 'Друзей пока нет. Пригласи кого-нибудь или вставь его приглашение.',
     waiting: 'ждёт подтверждения', since: 'с {date}', send: 'Отправить', sendReceipt: 'Отправить этот чек',
+    phone: 'телефон', sinceOn: '{device}, с {date}',
     removeAsk: 'Убрать {name} из друзей? Его сообщения больше не будут печататься.', removeFriend: 'Убрать',
     sending: 'Отправляю {name}…', sent: 'Отправлено {name}: {mm} мм.', nothingToSend: 'Сначала собери чек, потом отправляй.',
     msgsTitle: 'Сообщения', noMsgs: 'Сообщений пока нет.', printAgain: 'Напечатать ещё раз', printNow: 'Напечатать сейчас',
     st_sent: 'доставлено на релей', st_printed: 'напечатано', st_printing: 'печатается…', st_error: 'ошибка принтера',
-    st_held_quiet: 'ждёт: тихие часы', st_held_limit: 'ждёт: дневной лимит бумаги для этого друга',
+    st_seen: 'просмотрено на телефоне', st_held_quiet: 'ждёт: тихие часы', st_held_limit: 'ждёт: дневной лимит бумаги для этого друга',
     st_held_long: 'ждёт: длиннее лимита',
   },
 };
@@ -1093,7 +1095,8 @@ function renderDrawer() {
         catch (e) { setNote('list', e.message, 'err'); }
       } }, '×');
     list.append(el('div', { class: 'friend' },
-      el('div', { class: 'who' }, el('b', {}, f.name), el('span', {}, f.confirmed ? tr('since', { date: day(f.since) }) : tr('waiting'))),
+      el('div', { class: 'who' }, el('b', {}, f.name), el('span', {}, !f.confirmed ? tr('waiting')
+        : f.device === 'phone' ? tr('sinceOn', { device: tr('phone'), date: day(f.since) }) : tr('since', { date: day(f.since) }))),
       sendBtn, del));
   }
   const n = note('list'); if (n) list.append(n);
@@ -1110,12 +1113,12 @@ function renderDrawer() {
   }
   inv.append(el('div', { class: 'row' },
     el('button', { class: 'btn small', type: 'button', onclick: async () => {
-      try { fr.invite = (await apiJSON('/api/v1/friends/invite', { method: 'POST' })).code; setNote('invite', ''); }
+      try { fr.invite = (await apiJSON('/api/v1/friends/invite', { method: 'POST' })).link; setNote('invite', ''); }
       catch (e) { setNote('invite', e.message, 'err'); }
     } }, tr('inviteMake')),
     el('button', { class: 'btn small', type: 'button', onclick: async () => {
       setNote('invite', tr('printingNow'));
-      try { const j = await apiJSON(`/api/v1/friends/invite/print?lang=${lang}`, { method: 'POST' }); fr.invite = j.code; setNote('invite', tr('printed', { mm: j.job.mm, copies: '', s: num(j.job.seconds) }), 'ok'); }
+      try { const j = await apiJSON(`/api/v1/friends/invite/print?lang=${lang}`, { method: 'POST' }); fr.invite = j.link; setNote('invite', tr('printed', { mm: j.job.mm, copies: '', s: num(j.job.seconds) }), 'ok'); }
       catch (e) { setNote('invite', e.message, 'err'); }
     } }, tr('invitePrint'))));
   const ni = note('invite'); if (ni) inv.append(ni);

@@ -10,6 +10,7 @@ What it does not know: the content (end-to-end encrypted), names, or who is frie
 with whom. There are no accounts: an address is an Ed25519 public key, and every request
 is signed with the matching private key.
 
+  GET  /                               the phone page (static/): send to printgui friends from a phone
   GET  /v1/health                      no auth
   POST /v1/send   {to, id, data}       signed by the sender; data is an opaque envelope
   GET  /v1/inbox?wait=25               signed by the mailbox owner; long-poll, up to 20 envelopes
@@ -17,7 +18,8 @@ is signed with the matching private key.
 
 Signature: Ed25519 over "METHOD\\nPATH?QUERY\\nUNIX_TIME\\nSHA256_HEX(BODY)" in the headers
 X-PG-Key (address), X-PG-Time, X-PG-Sig (base64url). Time must be within 5 minutes.
-Run behind a TLS reverse proxy (Caddy) at the root of its own host name.
+Run behind a TLS reverse proxy (Caddy) at the root of its own host name. The API answers any
+origin (CORS): requests carry signatures, not cookies, so a page on one relay can talk to another.
 """
 import base64
 import hashlib
@@ -35,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def env(name, default, cast=str):
@@ -51,6 +53,14 @@ MAX_MAILBOX_COUNT = env("RELAY_MAX_MAILBOX_COUNT", 300, int)
 SENDS_PER_HOUR = env("RELAY_SENDS_PER_HOUR", 120, int)
 TTL_DAYS = env("RELAY_TTL_DAYS", 14, int)
 CLOCK_SKEW = 300
+
+STATIC_DIR = env("RELAY_STATIC", os.path.join(os.path.dirname(os.path.abspath(__file__)), "static"))
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
+PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; "
+            "connect-src 'self' https:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "X-PG-Key, X-PG-Time, X-PG-Sig, Content-Type", "Access-Control-Max-Age": "86400"}
 
 ADDRESS = re.compile(r"^[a-z2-7]{52}$")
 MSG_ID = re.compile(r"^[0-9a-f]{8,64}$")
@@ -104,7 +114,24 @@ class Store:
             self.db.execute("DELETE FROM envelopes WHERE ts < ?", (int(time.time()) - TTL_DAYS * 86400,))
 
 
+def load_static(folder):
+    """The phone page, read once at start: {url path: (bytes, content type, etag)}."""
+    files = {}
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            ext = os.path.splitext(name)[1]
+            path = os.path.join(folder, name)
+            if ext in TYPES and os.path.isfile(path) and re.match(r"^[A-Za-z0-9._-]+$", name):
+                with open(path, "rb") as f:
+                    data = f.read()
+                files["/" + name] = (data, TYPES[ext], '"' + hashlib.sha256(data).hexdigest()[:16] + '"')
+    if "/index.html" in files:
+        files["/"] = files["/index.html"]
+    return files
+
+
 STORE = None
+STATIC = {}
 SEEN = {}            # signature -> time, against replays
 SENDS = {}           # sender -> deque of send times
 GUARD = threading.Lock()
@@ -123,8 +150,33 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in CORS.items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def static(self, path):
+        data, ctype, etag = STATIC[path]
+        same = self.headers.get("If-None-Match") == etag
+        self.send_response(304 if same else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if ctype.startswith("text/html"):
+            self.send_header("Content-Security-Policy", PAGE_CSP)
+        self.send_header("Content-Length", "0" if same else str(len(data)))
+        self.end_headers()
+        if not same:
+            self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        for k, v in CORS.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def fail(self, code, msg):
         self.close_connection = True
@@ -160,6 +212,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/v1/health":
             return self.reply(200, {"ok": True, "service": "printgui-relay", "version": VERSION})
+        if u.path in STATIC:
+            return self.static(u.path)
         if u.path != "/v1/inbox":
             return self.fail(404, "not found")
         me = self.signer(b"")
@@ -215,13 +269,15 @@ def janitor():
 
 
 def main():
-    global STORE
+    global STORE, STATIC
     STORE = Store(DB_PATH)
+    STATIC = load_static(STATIC_DIR)
     STORE.expire()
     threading.Thread(target=janitor, daemon=True).start()
     srv = ThreadingHTTPServer((LISTEN_ADDR, LISTEN_PORT), Handler)
     srv.daemon_threads = True
-    print(f"printgui-relay {VERSION} on http://{LISTEN_ADDR}:{LISTEN_PORT}/ (db {DB_PATH})", flush=True)
+    print(f"printgui-relay {VERSION} on http://{LISTEN_ADDR}:{LISTEN_PORT}/ (db {DB_PATH}, "
+          f"{'phone page' if '/' in STATIC else 'no phone page'})", flush=True)
     srv.serve_forever()
 
 

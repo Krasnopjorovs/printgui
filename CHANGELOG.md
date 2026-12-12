@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 — 2026-12-12
+
+Write to a printer from a phone.
+
+- **Phone page.** The relay now serves a page for phones. Someone without a printer opens your invitation link (or scans the QR on the invitation card), types a name and can send you photos and text. They print on your printer with their name on top. Your replies (**Send…** in printgui) show up on their phone. Encryption stays end to end: the keys live in the phone's browser and the relay still sees only sealed envelopes. Nothing to install on the phone.
+- Invitations are links now (`https://relay/#pg1:…`), and the QR on the invitation card holds the link. printgui still accepts a bare `pg1:` code, and the link works in **Add a friend** too.
+- Friends on a phone are marked as such. When they look at your message, it shows as *seen on the phone*.
+- The relay answers any origin (CORS), so a phone page on one relay can reach friends on another.
+- The relay status in the web page is known right after start (the first mailbox check no longer waits 25 s).
+- Fix: two mailbox checks in the same second could be refused as a replay.
+- Fix: a friend's "printed" report can only change your own messages to that friend.
+- Docker image: time zones work (`TZ`), so quiet hours are local.
+
 ## 1.1.0 — 2026-12-12
 
 Friends: send a receipt to a friend's printer.

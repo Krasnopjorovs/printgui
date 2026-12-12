@@ -41,7 +41,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def env(name, default, cast=str):
@@ -933,9 +933,11 @@ FRIENDS = None
 FRIENDS_OFF_REASON = "sending to friends is off: set RELAY_URL (see docs/friends.md)"
 
 INVITE_TEXT = {
-    "en": ("Print to me", "Scan the code or copy it. Then in printgui open Friends, Add a friend, and paste it.",
+    "en": ("Print to me", "Scan the code with your phone camera and write to me from the phone. "
+                          "With a printer of your own: in printgui open Friends, Add a friend, and paste the link.",
            "For one person, valid until {date}."),
-    "ru": ("Печатай мне", "Отсканируй код или скопируй его. Потом в printgui открой «Друзья» → «Добавить друга» и вставь.",
+    "ru": ("Печатай мне", "Наведи камеру телефона на код и пиши мне прямо с телефона. "
+                          "Если у тебя свой принтер: в printgui открой «Друзья» → «Добавить друга» и вставь ссылку.",
            "Для одного человека, действует до {date}."),
 }
 
@@ -974,10 +976,10 @@ class PrinterBridge:
         return wait_for(job, True)
 
 
-def invite_card(code, expires, lang):
+def invite_card(link, expires, lang):
     t = INVITE_TEXT.get(lang, INVITE_TEXT["en"])
     date = time.strftime("%d.%m.%Y", time.localtime(expires))
-    qr = block_qr({"type": "qr", "data": code, "size_mm": min(50, DOTS / DOTS_PER_MM), "error_correction": "L"}, "invite")
+    qr = block_qr({"type": "qr", "data": link, "size_mm": min(50, DOTS / DOTS_PER_MM), "error_correction": "L"}, "invite")
     return stack([render_text("✉ " + t[0], size=40, bold=True, align="center"),
                   render_text(FRIENDS.name, size=28, align="center"), qr,
                   render_text(t[1], size=22, align="center"),
@@ -1514,7 +1516,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/v1/friends/invite/print":
                 self.body()
                 inv = FRIENDS.create_invite()
-                card = invite_card(inv["code"], inv["expires"], q.get("lang", "en"))
+                card = invite_card(inv["link"], inv["expires"], q.get("lang", "en"))
                 try:
                     job, _ = enqueue("print", [(card, SPEED, b"", b"")], round(card.height / DOTS_PER_MM), 1, True,
                                      self.source(), None)
